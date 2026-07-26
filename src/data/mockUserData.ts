@@ -7,6 +7,13 @@ const getPastDate = (daysAgo: number): string => {
   return d.toISOString().split('T')[0];
 };
 
+// Generate future ISO date
+const getFutureIsoDate = (daysAhead: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  return d.toISOString();
+};
+
 export const INITIAL_REGISTERED_STUDENTS: StudentLead[] = [
   {
     name: 'Saidul Hasan',
@@ -19,6 +26,10 @@ export const INITIAL_REGISTERED_STUDENTS: StudentLead[] = [
     lastActiveDate: getPastDate(0),
     testsCompletedCount: 5,
     lastTestDate: getPastDate(0),
+    subscriptionStatus: 'active',
+    subscriptionExpiry: getFutureIsoDate(28),
+    subscriptionPlan: 'Monthly IELTS Test Pass - BDT 199',
+    subscriptionActivatedAt: getPastDate(2),
   },
   {
     name: 'Tariqul Islam',
@@ -31,6 +42,10 @@ export const INITIAL_REGISTERED_STUDENTS: StudentLead[] = [
     lastActiveDate: getPastDate(1),
     testsCompletedCount: 9,
     lastTestDate: getPastDate(1),
+    subscriptionStatus: 'active',
+    subscriptionExpiry: getFutureIsoDate(12),
+    subscriptionPlan: 'Monthly IELTS Test Pass - BDT 199',
+    subscriptionActivatedAt: getPastDate(18),
   },
   {
     name: 'Nusrat Jahan',
@@ -43,6 +58,7 @@ export const INITIAL_REGISTERED_STUDENTS: StudentLead[] = [
     lastActiveDate: getPastDate(10),
     testsCompletedCount: 0,
     lastTestDate: undefined,
+    subscriptionStatus: 'none',
   },
   {
     name: 'Mahmudul Karim',
@@ -55,6 +71,9 @@ export const INITIAL_REGISTERED_STUDENTS: StudentLead[] = [
     lastActiveDate: getPastDate(0),
     testsCompletedCount: 14,
     lastTestDate: getPastDate(0),
+    subscriptionStatus: 'expired',
+    subscriptionExpiry: getPastDate(2),
+    subscriptionPlan: 'Monthly IELTS Test Pass - BDT 199',
   },
   {
     name: 'Farhana Akter',
@@ -186,3 +205,51 @@ export const WEEKLY_HEATMAP_DATA = [
   { day: 'Sat', morning: 85, afternoon: 96, evening: 90, night: 42 },
   { day: 'Sun', morning: 78, afternoon: 90, evening: 85, night: 30 },
 ];
+
+export const INITIAL_PAYMENT_REQUESTS = [
+  {
+    id: 'pay_101',
+    studentEmail: 'info@ieltsmockhub.com',
+    studentName: 'Saidul Hasan',
+    studentPhone: '01340861415',
+    method: 'bKash' as const,
+    transactionId: 'BK928371X01',
+    senderNumber: '01340861415',
+    amountBDT: 199,
+    submittedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    status: 'approved' as const,
+    note: 'Monthly test package renewal',
+    approvedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    planDurationDays: 30,
+  },
+  {
+    id: 'pay_102',
+    studentEmail: 'tariq.ielts@gmail.com',
+    studentName: 'Tariqul Islam',
+    studentPhone: '01711223344',
+    method: 'Nagad' as const,
+    transactionId: 'NG7712398A2',
+    senderNumber: '01711223344',
+    amountBDT: 199,
+    submittedAt: new Date(Date.now() - 18 * 24 * 60 * 60 * 1000).toISOString(),
+    status: 'approved' as const,
+    note: 'Monthly access',
+    approvedAt: new Date(Date.now() - 18 * 24 * 60 * 60 * 1000).toISOString(),
+    planDurationDays: 30,
+  },
+  {
+    id: 'pay_103',
+    studentEmail: 'm.karim@outlook.com',
+    studentName: 'Mahmudul Karim',
+    studentPhone: '01912345678',
+    method: 'Rocket' as const,
+    transactionId: 'RC991023881',
+    senderNumber: '01912345678',
+    amountBDT: 199,
+    submittedAt: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
+    status: 'pending' as const,
+    note: 'Renewing subscription for test access',
+    planDurationDays: 30,
+  }
+];
+

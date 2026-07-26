@@ -1,8 +1,9 @@
 import React from 'react';
 import { 
-  Search, GraduationCap, LogOut, User
+  Search, GraduationCap, LogOut, User, Sparkles, Clock, CheckCircle2
 } from 'lucide-react';
 import { UserProgress, StudentLead } from '../types';
+import { isSubscriptionActive, getSubscriptionRemainingDays } from '../utils/subscriptionUtils';
 
 interface HeaderProps {
   progress: UserProgress;
@@ -15,6 +16,7 @@ interface HeaderProps {
   showAuthModal: boolean;
   setShowAuthModal: (show: boolean) => void;
   onOpenStudentProfile?: () => void;
+  onOpenSubscription?: () => void;
 }
 
 export default function Header({
@@ -22,7 +24,11 @@ export default function Header({
   onLogout,
   setShowAuthModal,
   onOpenStudentProfile,
+  onOpenSubscription,
 }: HeaderProps) {
+  const active = isSubscriptionActive(currentUser);
+  const daysLeft = getSubscriptionRemainingDays(currentUser);
+
   return (
     <header className="sticky top-0 z-40 w-full border-b border-gray-100 bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8" id="main-header">
@@ -56,9 +62,42 @@ export default function Header({
           </div>
         </div>
 
-        {/* Right Section - User Profile */}
-        <div className="flex items-center gap-4">
+        {/* Right Section - User Profile & Subscription Badge */}
+        <div className="flex items-center gap-3">
           
+          {/* Subscription Badge Button */}
+          {currentUser && currentUser.verified ? (
+            <button
+              type="button"
+              onClick={onOpenSubscription}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${
+                active 
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  : currentUser.subscriptionStatus === 'pending'
+                  ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                  : 'bg-gradient-to-r from-rose-500 to-pink-600 text-white border-transparent hover:from-rose-600 hover:to-pink-700 shadow-sm shadow-rose-200'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>
+                {active 
+                  ? `Subscribed (${daysLeft}d left)`
+                  : currentUser.subscriptionStatus === 'pending'
+                  ? 'Payment Pending'
+                  : 'Subscribe BDT 199'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenSubscription}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm shadow-rose-100"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>BDT 199 / Month Pass</span>
+            </button>
+          )}
+
           {/* Profile Badge */}
           <div className="flex items-center gap-2">
             {currentUser && currentUser.verified ? (

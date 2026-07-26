@@ -24,6 +24,31 @@ export interface StudentLead {
   testsCompletedCount?: number;
   lastTestDate?: string; // YYYY-MM-DD
   reminderSentDate?: string; // YYYY-MM-DD
+  subscriptionStatus?: 'active' | 'pending' | 'expired' | 'none';
+  subscriptionExpiry?: string; // ISO date string e.g. "2026-08-23T12:00:00.000Z"
+  subscriptionPlan?: string; // e.g. "Monthly IELTS Test Pass - BDT 199"
+  subscriptionActivatedAt?: string;
+}
+
+export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Bank Transfer' | 'Card';
+export type PaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentRequest {
+  id: string;
+  studentEmail: string;
+  studentName: string;
+  studentPhone: string;
+  method: PaymentMethod;
+  transactionId: string;
+  senderNumber: string;
+  amountBDT: number; // Default 199
+  submittedAt: string; // ISO date string
+  status: PaymentStatus;
+  note?: string;
+  approvedAt?: string;
+  rejectedAt?: string;
+  adminNote?: string;
+  planDurationDays: number; // Default 30
 }
 
 export type QuestionType = 
@@ -107,6 +132,7 @@ export interface WritingEvaluation {
   evaluatorName?: string;
   evaluatedAt?: string;
   generalAdvice?: string;
+  improvedVersion?: string;
 }
 
 export interface SpeakingEvaluation {
@@ -115,6 +141,23 @@ export interface SpeakingEvaluation {
   grammaticalRangeAccuracy: CriterionDetail; // Grammatical Range & Accuracy (GRA) [25%]
   pronunciation: CriterionDetail; // Pronunciation (P) [25%]
   overallBand: number; // Average of 4 criteria rounded to nearest 0.5
+  evaluatorType?: 'AI' | 'Instructor' | 'Official Examiner';
+  evaluatorName?: string;
+  evaluatedAt?: string;
+  generalAdvice?: string;
+  vocabularySuggestions?: string[];
+  grammarCorrections?: Array<{ original: string; corrected: string; explanation: string }>;
+}
+
+export interface ReadingEvaluation {
+  skimmingMainIdea: CriterionDetail; // Skimming & Main Idea Identification [25%]
+  scanningDetails: CriterionDetail; // Scanning for Specific Details [25%]
+  vocabularyParaphrasing: CriterionDetail; // Vocabulary & Paraphrasing Recognition [25%]
+  logicalInference: CriterionDetail; // Logical Inference & T/F/NG Analysis [25%]
+  overallBand: number; // Overall IELTS Reading Band Score (0.0 - 9.0)
+  correctCount: number;
+  totalQuestions: number;
+  accuracyPercentage: number;
   evaluatorType?: 'AI' | 'Instructor' | 'Official Examiner';
   evaluatorName?: string;
   evaluatedAt?: string;
@@ -134,6 +177,7 @@ export interface AttemptHistory {
   examinerFeedback?: string;
   writingEvaluation?: WritingEvaluation;
   speakingEvaluation?: SpeakingEvaluation;
+  readingEvaluation?: ReadingEvaluation;
   userAnswers?: Record<string, string>; // Maps questionId -> answer
 }
 

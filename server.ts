@@ -3,6 +3,7 @@ import path from 'path';
 import os from 'os';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
+import { GoogleGenAI, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -10,6 +11,23 @@ const app = express();
 const PORT = 3000;
 
 app.use(express.json());
+
+// Lazy Gemini API Client Initialization
+let geminiClient: GoogleGenAI | null = null;
+function getGeminiClient(): GoogleGenAI {
+  if (!geminiClient) {
+    const apiKey = process.env.GEMINI_API_KEY || '';
+    geminiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return geminiClient;
+}
 
 // Request tracking & metrics middleware
 let totalRequests = 0;
@@ -200,6 +218,404 @@ app.post('/api/admin/flush-cache', (_req, res) => {
     message: 'Server memory buffer & response cache flushed successfully.',
     timestamp: new Date().toISOString()
   });
+});
+
+// Helper to communicate with local Ollama or vLLM server
+async function callOllamaAI(systemInstruction: string, userPrompt: string, customUrl?: string, customModel?: string) {
+  const baseUrl = (customUrl || process.env.LOCAL_AI_URL || 'http://localhost:11434').replace(/\/$/, '');
+  const model = customModel || process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct';
+  const apiKey = process.env.LOCAL_AI_API_KEY || process.env.LOCAL_AI_SECRET;
+  const isV1 = baseUrl.endsWith('/v1');
+  const endpoint = isV1 ? `${baseUrl}/chat/completions` : `${baseUrl}/api/chat`;
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (apiKey) {
+    headers['Authorization'] = `Bearer ${apiKey}`;
+    headers['X-API-Key'] = apiKey;
+  }
+
+  const cleanJsonResponse = (rawText: string) => {
+    let text = rawText.trim();
+    if (text.startsWith('```json')) {
+      text = text.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+    } else if (text.startsWith('```')) {
+      text = text.replace(/^```\s*/, '').replace(/\s*```$/, '');
+    }
+    return JSON.parse(text);
+  };
+
+  if (isV1) {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userPrompt }
+        ],
+        response_format: { type: 'json_object' },
+        temperature: 0.3
+      })
+    });
+    if (!response.ok) throw new Error(`Local AI error (${response.status}): ${await response.text()}`);
+    const data: any = await response.json();
+    const text = data.choices?.[0]?.message?.content || '{}';
+    return cleanJsonResponse(text);
+  } else {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userPrompt }
+        ],
+        format: 'json',
+        stream: false,
+        options: { temperature: 0.3 }
+      })
+    });
+    if (!response.ok) throw new Error(`Local Ollama error (${response.status}): ${await response.text()}`);
+    const data: any = await response.json();
+    const text = data.message?.content || '{}';
+    return cleanJsonResponse(text);
+  }
+}
+
+// AI Real-time Writing Evaluation Endpoint
+app.post('/api/ai/evaluate-writing', async (req, res) => {
+  try {
+    const { prompt, essay, taskType } = req.body || {};
+    if (!essay || typeof essay !== 'string' || essay.trim().length === 0) {
+      return res.status(400).json({ success: false, error: 'Essay submission text is required for AI evaluation.' });
+    }
+
+    const systemInstruction = `You are a strict, certified official IELTS Writing Examiner. Evaluate the candidate's IELTS Writing submission against the 4 official band descriptors:
+1. Task Achievement (Task 1) / Task Response (Task 2)
+2. Coherence and Cohesion
+3. Lexical Resource
+4. Grammatical Range and Accuracy
+
+Score each criterion strictly from 0.0 to 9.0 (in increments of 0.5).
+Calculate the overall band score rounded to the nearest 0.5.
+Provide detailed reasons, specific actionable advice for reaching higher bands, a general diagnostic summary, and an improved Band 8.5+ rewritten version of the candidate's response.
+You MUST output valid JSON only.`;
+
+    const contents = `IELTS Writing Prompt/Task: "${prompt || 'General IELTS Academic Task'}"
+Task Type: "${taskType || 'Task 2 Essay'}"
+
+Candidate Submission:
+"""
+${essay}
+"""`;
+
+    // Check if Local AI or Ollama is explicitly enabled or requested
+    const useLocalAi = process.env.USE_LOCAL_AI === 'true' || !!process.env.LOCAL_AI_URL;
+
+    if (useLocalAi) {
+      try {
+        const parsed = await callOllamaAI(systemInstruction, contents);
+        return res.json({
+          success: true,
+          data: {
+            ...parsed,
+            evaluatorType: 'Local AI Engine',
+            evaluatorName: `Local Ollama (${process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct'})`,
+            evaluatedAt: new Date().toISOString().split('T')[0],
+          }
+        });
+      } catch (ollamaErr: any) {
+        console.warn('Local Ollama writing evaluation failed, trying Gemini fallback:', ollamaErr.message);
+        if (!process.env.GEMINI_API_KEY) throw ollamaErr;
+      }
+    }
+
+    const ai = getGeminiClient();
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.6-flash',
+      contents,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            taskAchievement: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            coherenceCohesion: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            lexicalResource: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            grammaticalRangeAccuracy: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            overallBand: { type: Type.NUMBER },
+            generalAdvice: { type: Type.STRING },
+            improvedVersion: { type: Type.STRING },
+          },
+          required: [
+            'taskAchievement',
+            'coherenceCohesion',
+            'lexicalResource',
+            'grammaticalRangeAccuracy',
+            'overallBand',
+            'generalAdvice',
+            'improvedVersion',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    return res.json({
+      success: true,
+      data: {
+        ...parsed,
+        evaluatorType: 'AI',
+        evaluatorName: 'IELTS Gemini AI Evaluator Pro',
+        evaluatedAt: new Date().toISOString().split('T')[0],
+      },
+    });
+  } catch (err: any) {
+    console.error('Writing evaluation error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'AI writing evaluation failed' });
+  }
+});
+
+// AI Real-time Speaking Evaluation Endpoint
+app.post('/api/ai/evaluate-speaking', async (req, res) => {
+  try {
+    const { cueCardTopic, transcript, durationSeconds } = req.body || {};
+    if (!transcript || typeof transcript !== 'string' || transcript.trim().length === 0) {
+      return res.status(400).json({ success: false, error: 'Speech transcript text is required for AI evaluation.' });
+    }
+
+    const systemInstruction = `You are a certified official IELTS Speaking Examiner. Evaluate the candidate's spoken speech transcript against the 4 official band descriptors:
+1. Fluency and Coherence (FC)
+2. Lexical Resource (LR)
+3. Grammatical Range and Accuracy (GRA)
+4. Pronunciation (P) - based on clarity, pace, phrasing, and speech markers.
+
+Score each criterion from 0.0 to 9.0 (in 0.5 increments).
+Calculate overall band score rounded to nearest 0.5.
+Identify filler words/hesitations, grammar errors with corrections, and provide advanced Band 8.0+ topic vocabulary suggestions.`;
+
+    const contents = `Cue Card / Topic: "${cueCardTopic || 'General Speaking Topic'}"
+Speech Duration: ${durationSeconds ? durationSeconds + ' seconds' : 'Standard'}
+
+Candidate Speech Transcript:
+"""
+${transcript}
+"""`;
+
+    // Check if Local AI or Ollama is explicitly enabled or requested
+    const useLocalAi = process.env.USE_LOCAL_AI === 'true' || !!process.env.LOCAL_AI_URL;
+
+    if (useLocalAi) {
+      try {
+        const parsed = await callOllamaAI(systemInstruction + '\nYou MUST output valid JSON only matching: fluencyCoherence, lexicalResource, grammaticalRangeAccuracy, pronunciation, overallBand, generalAdvice, vocabularySuggestions, grammarCorrections.', contents);
+        return res.json({
+          success: true,
+          data: {
+            ...parsed,
+            evaluatorType: 'Local AI Engine',
+            evaluatorName: `Local Ollama (${process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct'})`,
+            evaluatedAt: new Date().toISOString().split('T')[0],
+          }
+        });
+      } catch (ollamaErr: any) {
+        console.warn('Local Ollama speaking evaluation failed, trying Gemini fallback:', ollamaErr.message);
+        if (!process.env.GEMINI_API_KEY) throw ollamaErr;
+      }
+    }
+
+    const ai = getGeminiClient();
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.6-flash',
+      contents,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            fluencyCoherence: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            lexicalResource: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            grammaticalRangeAccuracy: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            pronunciation: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+                advice: { type: Type.STRING },
+              },
+              required: ['score', 'reason', 'advice'],
+            },
+            overallBand: { type: Type.NUMBER },
+            generalAdvice: { type: Type.STRING },
+            vocabularySuggestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            grammarCorrections: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  original: { type: Type.STRING },
+                  corrected: { type: Type.STRING },
+                  explanation: { type: Type.STRING },
+                },
+                required: ['original', 'corrected', 'explanation'],
+              },
+            },
+          },
+          required: [
+            'fluencyCoherence',
+            'lexicalResource',
+            'grammaticalRangeAccuracy',
+            'pronunciation',
+            'overallBand',
+            'generalAdvice',
+            'vocabularySuggestions',
+            'grammarCorrections',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    return res.json({
+      success: true,
+      data: {
+        ...parsed,
+        evaluatorType: 'AI',
+        evaluatorName: 'IELTS Gemini AI Speaking Assessor',
+        evaluatedAt: new Date().toISOString().split('T')[0],
+      },
+    });
+  } catch (err: any) {
+    console.error('Speaking evaluation error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'AI speaking evaluation failed' });
+  }
+});
+
+// AI Live Speaking Examiner Interactive Chat Endpoint
+app.post('/api/ai/speaking-examiner', async (req, res) => {
+  try {
+    const { messages, topic, currentPart } = req.body || {};
+    const ai = getGeminiClient();
+
+    const systemInstruction = `You are an official IELTS Speaking Test Examiner conducting a realistic IELTS Speaking interview test with a candidate.
+Topic: "${topic || 'Work, Studies, and Hobbies'}"
+Current Part: Part ${currentPart || 1} (Part 1: Introduction & Interview, Part 2: Individual Long Turn / Cue Card, Part 3: Two-way Discussion).
+
+Guidelines:
+1. Act naturally like a warm, formal British or International IELTS examiner.
+2. Ask one clear question at a time suitable for the current Part.
+3. Keep responses concise (1 to 3 sentences max) to let the student speak most of the time.
+4. After 2-3 turns in Part 1, move gracefully to Part 2 cue card or Part 3 deep discussion.
+5. If the candidate asks for instant feedback, briefly compliment their response and highlight one vocabulary/grammar upgrade.`;
+
+    const formattedMessages = (messages || []).map((m: any) => ({
+      role: m.role === 'model' ? 'model' : 'user',
+      parts: [{ text: m.text }],
+    }));
+
+    if (formattedMessages.length === 0) {
+      formattedMessages.push({
+        role: 'user',
+        parts: [{ text: 'Hello Examiner, I am ready for my IELTS Speaking test.' }],
+      });
+    }
+
+    const useLocalAi = process.env.USE_LOCAL_AI === 'true' || !!process.env.LOCAL_AI_URL;
+
+    if (useLocalAi) {
+      try {
+        const conversationText = (messages || []).map((m: any) => `${m.role === 'model' ? 'Examiner' : 'Candidate'}: ${m.text}`).join('\n');
+        const userPrompt = `Conversation History:\n${conversationText}\n\nRespond as the IELTS Examiner to the candidate's latest statement. Keep response concise (1-3 sentences) asking the next logical question. Return a JSON object with key "reply".`;
+        const resObj = await callOllamaAI(systemInstruction, userPrompt);
+        return res.json({
+          success: true,
+          reply: resObj.reply || resObj.response || resObj.message || 'Thank you. Let us move to the next part of the speaking test.',
+        });
+      } catch (ollamaErr: any) {
+        console.warn('Local Ollama examiner chat failed, trying Gemini fallback:', ollamaErr.message);
+        if (!process.env.GEMINI_API_KEY) throw ollamaErr;
+      }
+    }
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.6-flash',
+      contents: formattedMessages,
+      config: {
+        systemInstruction,
+        temperature: 0.7,
+      },
+    });
+
+    return res.json({
+      success: true,
+      reply: response.text,
+    });
+  } catch (err: any) {
+    console.error('Speaking examiner error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'AI examiner error' });
+  }
 });
 
 app.get('/api/health', (_req, res) => {

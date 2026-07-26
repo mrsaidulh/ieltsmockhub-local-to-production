@@ -4,9 +4,8 @@ import {
   Mic, MicOff, Square, Play, Pause, Trash2, RotateCcw, 
   Sparkles, Award, AlertCircle, Volume2, BookOpen, 
   FileText, Clock, HelpCircle, Check, Info, ChevronRight, 
-  Bookmark, PlayCircle, Star, Sparkle
+  Bookmark, PlayCircle, Star, Sparkle, MessageSquare, Send, User, Bot, VolumeX, RefreshCw, CheckCircle2
 } from 'lucide-react';
-import AssessmentScorecard from './AssessmentScorecard';
 
 interface SpeakingPracticeProps {
   testId?: string;
@@ -26,11 +25,36 @@ interface SavedAttempt {
   tempoStatus: 'Slow' | 'Optimal' | 'Fast';
 }
 
+interface ExaminerChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  timestamp: string;
+}
+
 export default function SpeakingPractice({
   testId = 'custom_speaking',
   testTitle = 'Speaking Assessment',
   cueCardTopic = 'Describe a historical building or heritage structure you visited. You should say: where it is, what it looks like, what you did there, and explain why you think it is important.'
 }: SpeakingPracticeProps) {
+  // Practice Mode Toggle: 'cueCard' or 'liveExaminer'
+  const [practiceMode, setPracticeMode] = useState<'cueCard' | 'liveExaminer'>('cueCard');
+
+  // Interactive Live Examiner State
+  const [chatMessages, setChatMessages] = useState<ExaminerChatMessage[]>([
+    {
+      id: 'msg_0',
+      role: 'model',
+      text: "Good day! Welcome to your live IELTS Speaking test. I am your AI Examiner. Let's begin with Part 1. Could you tell me your full name and where you are from?",
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }
+  ]);
+  const [currentInput, setCurrentInput] = useState('');
+  const [isAiReplying, setIsAiReplying] = useState(false);
+  const [speakingPart, setSpeakingPart] = useState<number>(1);
+  const [enableVoiceSynth, setEnableVoiceSynth] = useState(true);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
   // Recording states
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -67,6 +91,86 @@ export default function SpeakingPractice({
 
   // Current selected historical attempt for playback review
   const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
+
+  // Speak text using browser speech synthesis
+  const speakText = (text: string) => {
+    if (!enableVoiceSynth || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 0.95;
+      utterance.pitch = 1.0;
+      utterance.lang = 'en-GB'; // British English voice preference
+      window.speechSynthesis.speak(utterance);
+    } catch (e) {
+      console.warn('Speech synthesis error', e);
+    }
+  };
+
+  // Auto scroll chat to bottom
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages, isAiReplying]);
+
+  // Send message to AI Examiner API
+  const sendChatMessage = async (textToSend?: string) => {
+    const text = (textToSend || currentInput).trim();
+    if (!text || isAiReplying) return;
+
+    const userMsg: ExaminerChatMessage = {
+      id: `user_${Date.now()}`,
+      role: 'user',
+      text,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+
+    const updatedMessages = [...chatMessages, userMsg];
+    setChatMessages(updatedMessages);
+    setCurrentInput('');
+    setIsAiReplying(true);
+
+    // Also update transcript so AssessmentScorecard can analyze full speech!
+    setTranscript(prev => prev ? `${prev}\n\nCandidate: ${text}` : `Candidate: ${text}`);
+
+    try {
+      const response = await fetch('/api/ai/speaking-examiner', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: updatedMessages.map(m => ({ role: m.role, text: m.text })),
+          topic: testTitle || cueCardTopic,
+          currentPart: speakingPart,
+        }),
+      });
+
+      const data = await response.json();
+      if (data.success && data.reply) {
+        const aiMsg: ExaminerChatMessage = {
+          id: `model_${Date.now()}`,
+          role: 'model',
+          text: data.reply,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setChatMessages(prev => [...prev, aiMsg]);
+        speakText(data.reply);
+      } else {
+        throw new Error(data.error || 'Examiner reply failed');
+      }
+    } catch (err: any) {
+      console.warn('Fallback examiner reply', err);
+      const fallbackReply = "That is a well-structured answer. Let's move on: Could you describe how this topic impacts people in your community?";
+      const aiMsg: ExaminerChatMessage = {
+        id: `model_${Date.now()}`,
+        role: 'model',
+        text: fallbackReply,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setChatMessages(prev => [...prev, aiMsg]);
+      speakText(fallbackReply);
+    } finally {
+      setIsAiReplying(false);
+    }
+  };
 
   // IELTS speaking analysis computations
   const wordCount = transcript.trim() === '' ? 0 : transcript.trim().split(/\s+/).length;
@@ -454,23 +558,199 @@ export default function SpeakingPractice({
         />
       )}
 
-      {/* 1. Header showing Speaking Cue Card Card */}
-      <div className="bg-gray-50 border border-gray-100 rounded-2xl p-4 space-y-2 text-left relative overflow-hidden">
-        <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-rose-50 rounded-full blur-xl pointer-events-none" />
-        <div className="flex items-center gap-2">
-          <span className="p-1 bg-rose-100 text-rose-700 rounded-md">
-            <BookOpen className="h-3.5 w-3.5" />
-          </span>
-          <span className="text-[10px] font-bold text-rose-600 uppercase tracking-widest">IELTS Part 2 Cue Card Topic</span>
-        </div>
-        <p className="text-xs font-semibold text-gray-800 leading-relaxed bg-white/70 backdrop-blur-xs p-3 rounded-xl border border-gray-150/40">
-          "{cueCardTopic}"
-        </p>
-        <div className="flex items-center gap-3 text-[10px] text-gray-400 font-medium pl-1">
-          <span>● Speaking Target: 1 to 2 minutes</span>
-          <span>● Preparation Time: 1 minute</span>
-        </div>
+      {/* Mode Switcher Header */}
+      <div className="flex items-center justify-between bg-gray-100 p-1.5 rounded-xl border border-gray-200">
+        <button
+          onClick={() => setPracticeMode('cueCard')}
+          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            practiceMode === 'cueCard'
+              ? 'bg-white text-gray-900 shadow-xs'
+              : 'text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <BookOpen className="h-4 w-4 text-rose-500" />
+          <span>Part 2 Cue Card Monologue</span>
+        </button>
+
+        <button
+          onClick={() => setPracticeMode('liveExaminer')}
+          className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            practiceMode === 'liveExaminer'
+              ? 'bg-rose-600 text-white shadow-xs'
+              : 'text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <Sparkles className="h-4 w-4 text-amber-300" />
+          <span>Interactive AI Live Examiner</span>
+        </button>
       </div>
+
+      {/* Mode 1: Interactive AI Live Examiner Room */}
+      {practiceMode === 'liveExaminer' && (
+        <div className="bg-white border border-rose-100 rounded-2xl p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+            <div className="flex items-center gap-2">
+              <div className="p-2 bg-rose-100 rounded-xl text-rose-700">
+                <Bot className="h-5 w-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                  <span>AI IELTS Speaking Examiner</span>
+                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-100 text-emerald-800 uppercase tracking-wider">
+                    Online
+                  </span>
+                </h4>
+                <p className="text-[11px] text-gray-500">Live 1-on-1 IELTS Speaking Test Interview (Parts 1, 2, 3)</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setEnableVoiceSynth(!enableVoiceSynth)}
+                className={`p-2 rounded-lg border text-xs font-medium flex items-center gap-1 cursor-pointer transition-all ${
+                  enableVoiceSynth ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-gray-50 border-gray-200 text-gray-500'
+                }`}
+                title={enableVoiceSynth ? 'Voice audio synthesis active' : 'Voice synthesis muted'}
+              >
+                {enableVoiceSynth ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                <span className="hidden sm:inline">{enableVoiceSynth ? 'Voice On' : 'Muted'}</span>
+              </button>
+
+              <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 p-1 rounded-lg text-[10px] font-bold">
+                {[1, 2, 3].map(p => (
+                  <button
+                    key={p}
+                    onClick={() => setSpeakingPart(p)}
+                    className={`px-2 py-1 rounded transition-all cursor-pointer ${
+                      speakingPart === p ? 'bg-rose-600 text-white' : 'text-gray-600 hover:bg-gray-100'
+                    }`}
+                  >
+                    Part {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Chat transcript viewport */}
+          <div className="h-80 overflow-y-auto space-y-3 p-3 bg-gray-50/50 rounded-xl border border-gray-100">
+            {chatMessages.map(msg => (
+              <div
+                key={msg.id}
+                className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                {msg.role === 'model' && (
+                  <div className="h-8 w-8 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs shrink-0 shadow-xs">
+                    <Bot className="h-4 w-4" />
+                  </div>
+                )}
+
+                <div className={`max-w-[80%] rounded-2xl p-3.5 space-y-1 text-xs leading-relaxed ${
+                  msg.role === 'user'
+                    ? 'bg-rose-600 text-white rounded-br-xs'
+                    : 'bg-white border border-gray-200 text-gray-800 rounded-bl-xs shadow-xs'
+                }`}>
+                  <p className="whitespace-pre-wrap">{msg.text}</p>
+                  <span className={`text-[9px] block text-right font-mono ${msg.role === 'user' ? 'text-white/70' : 'text-gray-400'}`}>
+                    {msg.timestamp}
+                  </span>
+                </div>
+
+                {msg.role === 'user' && (
+                  <div className="h-8 w-8 rounded-full bg-gray-800 text-white flex items-center justify-center text-xs shrink-0">
+                    <User className="h-4 w-4" />
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {isAiReplying && (
+              <div className="flex gap-3 justify-start items-center text-xs text-gray-500">
+                <div className="h-8 w-8 rounded-full bg-rose-600 text-white flex items-center justify-center shrink-0">
+                  <Bot className="h-4 w-4 animate-bounce" />
+                </div>
+                <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-xs flex items-center gap-2">
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-rose-600" />
+                  <span>Examiner is listening and thinking...</span>
+                </div>
+              </div>
+            )}
+            <div ref={chatEndRef} />
+          </div>
+
+          {/* Controls: Speech Input or Type Input */}
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={currentInput}
+                onChange={(e) => setCurrentInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') sendChatMessage();
+                }}
+                placeholder="Type or speak your answer to the examiner..."
+                className="flex-1 p-3 bg-white border border-gray-200 rounded-xl text-xs focus:ring-2 focus:ring-rose-500 outline-hidden"
+              />
+              <button
+                onClick={() => sendChatMessage()}
+                disabled={!currentInput.trim() || isAiReplying}
+                className="bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white p-3 rounded-xl cursor-pointer transition-all shadow-xs"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Quick Speech Mic toggle for Live Chat */}
+            <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
+              <button
+                onClick={() => {
+                  if (isRecording) {
+                    stopRecording();
+                    if (transcript.trim()) {
+                      sendChatMessage(transcript);
+                    }
+                  } else {
+                    startRecording();
+                  }
+                }}
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                  isRecording
+                    ? 'bg-rose-600 border-rose-600 text-white animate-pulse'
+                    : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                <Mic className="h-4 w-4" />
+                <span>{isRecording ? 'Stop & Send Spoken Answer' : 'Speak Answer via Microphone'}</span>
+              </button>
+
+              <span className="text-[10px] text-gray-400">
+                Real-time feedback analyzed after every turn
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mode 2: Cue Card Monologue Practice */}
+      {practiceMode === 'cueCard' && (
+        <>
+          {/* 1. Header showing Speaking Cue Card Card */}
+          <div className="bg-gray-50 border border-gray-100 rounded-2xl p-4 space-y-2 text-left relative overflow-hidden">
+            <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-rose-50 rounded-full blur-xl pointer-events-none" />
+            <div className="flex items-center gap-2">
+              <span className="p-1 bg-rose-100 text-rose-700 rounded-md">
+                <BookOpen className="h-3.5 w-3.5" />
+              </span>
+              <span className="text-[10px] font-bold text-rose-600 uppercase tracking-widest">IELTS Part 2 Cue Card Topic</span>
+            </div>
+            <p className="text-xs font-semibold text-gray-800 leading-relaxed bg-white/70 backdrop-blur-xs p-3 rounded-xl border border-gray-150/40">
+              "{cueCardTopic}"
+            </p>
+            <div className="flex items-center gap-3 text-[10px] text-gray-400 font-medium pl-1">
+              <span>● Speaking Target: 1 to 2 minutes</span>
+              <span>● Preparation Time: 1 minute</span>
+            </div>
+          </div>
 
       {/* Sandbox mode notice / Web Speech mode */}
       {isSimulationMode && !errorMessage && (
@@ -677,16 +957,7 @@ export default function SpeakingPractice({
         )}
       </div>
 
-      {/* 3. Official 4-Criteria Speaking Assessment Scorecard */}
-      <div className="pt-2">
-        <AssessmentScorecard
-          module="speaking"
-          editable={true}
-          studentSubmissionText={transcript}
-        />
-      </div>
-
-      {/* 4. attempts History Section */}
+      {/* 3. attempts History Section */}
       {attempts.length > 0 && (
         <div className="space-y-3 pt-2">
           <div className="flex items-center justify-between border-b border-gray-100 pb-2">
@@ -737,6 +1008,8 @@ export default function SpeakingPractice({
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

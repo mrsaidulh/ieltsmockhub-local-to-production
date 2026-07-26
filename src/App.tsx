@@ -14,13 +14,15 @@ import VocabularyView from './components/VocabularyView';
 import AdminPanel from './components/AdminPanel';
 import StudentAuthModal from './components/StudentAuthModal';
 import StudentProfileModal from './components/StudentProfileModal';
+import SubscriptionModal from './components/SubscriptionModal';
 import SplashAnimation from './components/SplashAnimation';
 import { 
   INITIAL_USER_PROGRESS, MOCK_TESTS, 
   MOCK_ATTEMPT_HISTORY, MOCK_BAND_PROGRESS 
 } from './data/mockData';
 import { INITIAL_REGISTERED_STUDENTS } from './data/mockUserData';
-import { IELTSTest, TestCategory, TestType, AttemptHistory, BandProgressPoint, VocabularyWord, StudentLead, AdminUser } from './types';
+import { IELTSTest, TestCategory, TestType, AttemptHistory, BandProgressPoint, VocabularyWord, StudentLead, AdminUser, PaymentRequest } from './types';
+import { getStoredPaymentRequests, saveStoredPaymentRequests, isSubscriptionActive } from './utils/subscriptionUtils';
 
 export default function App() {
   // Website Load Splash Animation state
@@ -38,6 +40,10 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState<boolean>(false);
+
+  // Payment requests state
+  const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>(() => getStoredPaymentRequests());
 
   // Admin authentication and privileges
   const [adminUser, setAdminUser] = useState<AdminUser | null>(() => {
@@ -427,7 +433,136 @@ export default function App() {
   };
 
   const handleStartTest = (test: IELTSTest) => {
+    if (!currentUser) {
+      setShowAuthModal(true);
+      triggerToast('Please log in or register first to take mock tests.');
+      return;
+    }
+    if (!isSubscriptionActive(currentUser) && !isAdmin) {
+      setShowSubscriptionModal(true);
+      triggerToast('Active subscription pass required (BDT 199/month) to start mock tests.');
+      return;
+    }
     setSelectedTest(test);
+  };
+
+  const handleSubmitPayment = (newRequest: PaymentRequest) => {
+    const updated = [newRequest, ...paymentRequests];
+    setPaymentRequests(updated);
+    saveStoredPaymentRequests(updated);
+
+    const updatedStudents = registeredStudents.map((s) => {
+      if (s.email === newRequest.studentEmail) {
+        return {
+          ...s,
+          subscriptionStatus: 'pending' as const,
+        };
+      }
+      return s;
+    });
+    handleUpdateStudents(updatedStudents);
+
+    if (currentUser && currentUser.email === newRequest.studentEmail) {
+      const updatedUser = { ...currentUser, subscriptionStatus: 'pending' as const };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('ielts_student_user', JSON.stringify(updatedUser));
+    }
+
+    triggerToast('Payment request submitted for BDT 199 pass!');
+  };
+
+  const handleApprovePayment = (requestId: string) => {
+    const targetReq = paymentRequests.find((p) => p.id === requestId);
+    if (!targetReq) return;
+
+    const expiry = new Date();
+    expiry.setDate(expiry.getDate() + (targetReq.planDurationDays || 30));
+
+    const updatedRequests = paymentRequests.map((p) => {
+      if (p.id === requestId) {
+        return {
+          ...p,
+          status: 'approved' as const,
+          approvedAt: new Date().toISOString(),
+        };
+      }
+      return p;
+    });
+
+    setPaymentRequests(updatedRequests);
+    saveStoredPaymentRequests(updatedRequests);
+
+    const updatedStudents = registeredStudents.map((s) => {
+      if (s.email === targetReq.studentEmail) {
+        return {
+          ...s,
+          subscriptionStatus: 'active' as const,
+          subscriptionExpiry: expiry.toISOString(),
+          subscriptionPlan: 'Monthly IELTS Test Pass - BDT 199',
+          subscriptionActivatedAt: new Date().toISOString(),
+        };
+      }
+      return s;
+    });
+
+    handleUpdateStudents(updatedStudents);
+
+    if (currentUser && currentUser.email === targetReq.studentEmail) {
+      const updatedUser = {
+        ...currentUser,
+        subscriptionStatus: 'active' as const,
+        subscriptionExpiry: expiry.toISOString(),
+        subscriptionPlan: 'Monthly IELTS Test Pass - BDT 199',
+        subscriptionActivatedAt: new Date().toISOString(),
+      };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('ielts_student_user', JSON.stringify(updatedUser));
+    }
+
+    triggerToast(`Payment approved! 30-day subscription active for ${targetReq.studentName}.`);
+  };
+
+  const handleRejectPayment = (requestId: string, reason?: string) => {
+    const targetReq = paymentRequests.find((p) => p.id === requestId);
+    if (!targetReq) return;
+
+    const updatedRequests = paymentRequests.map((p) => {
+      if (p.id === requestId) {
+        return {
+          ...p,
+          status: 'rejected' as const,
+          rejectedAt: new Date().toISOString(),
+          adminNote: reason || 'Invalid TrxID',
+        };
+      }
+      return p;
+    });
+
+    setPaymentRequests(updatedRequests);
+    saveStoredPaymentRequests(updatedRequests);
+
+    const updatedStudents = registeredStudents.map((s) => {
+      if (s.email === targetReq.studentEmail) {
+        return {
+          ...s,
+          subscriptionStatus: 'expired' as const,
+        };
+      }
+      return s;
+    });
+
+    handleUpdateStudents(updatedStudents);
+
+    if (currentUser && currentUser.email === targetReq.studentEmail) {
+      const updatedUser = {
+        ...currentUser,
+        subscriptionStatus: 'expired' as const,
+      };
+      setCurrentUser(updatedUser);
+      localStorage.setItem('ielts_student_user', JSON.stringify(updatedUser));
+    }
+
+    triggerToast(`Payment request rejected.`);
   };
 
   const handleVerifyUser = (lead: StudentLead) => {
@@ -528,6 +663,7 @@ export default function App() {
         showAuthModal={showAuthModal}
         setShowAuthModal={setShowAuthModal}
         onOpenStudentProfile={() => setShowProfileModal(true)}
+        onOpenSubscription={() => setShowSubscriptionModal(true)}
       />
 
       {/* IELTS standard navigation menu */}
@@ -561,6 +697,9 @@ export default function App() {
                 onUpdateStudents={handleUpdateStudents}
                 adminUser={adminUser}
                 onResetAnalytics={handleResetAnalytics}
+                paymentRequests={paymentRequests}
+                onApprovePayment={handleApprovePayment}
+                onRejectPayment={handleRejectPayment}
               />
             </motion.div>
           ) : activeType === 'Vocabulary' ? (
@@ -803,6 +942,22 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Subscription & Payment Modal */}
+      <AnimatePresence>
+        {showSubscriptionModal && (
+          <SubscriptionModal
+            isOpen={showSubscriptionModal}
+            onClose={() => setShowSubscriptionModal(false)}
+            currentUser={currentUser}
+            onSubmitPayment={handleSubmitPayment}
+            onOpenAuth={() => {
+              setShowSubscriptionModal(false);
+              setShowAuthModal(true);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Student Profile & Stats Modal */}
       <AnimatePresence>
         {showProfileModal && (
@@ -828,6 +983,8 @@ export default function App() {
               triggerToast(`Target Band updated to Band ${newTarget}!`);
             }}
             vocabularyList={vocabularyList}
+            onOpenSubscription={() => setShowSubscriptionModal(true)}
+            paymentRequests={paymentRequests}
           />
         )}
       </AnimatePresence>

@@ -4,11 +4,13 @@ import {
   HelpCircle, Volume2, BookOpen, PenTool, Mic, PlusCircle, MinusCircle, 
   FileText, LayoutGrid, Eye, EyeOff, Lock, Unlock, Settings,
   ArrowUp, ArrowDown, Image as ImageIcon, Table as TableIcon, Users, BarChart3,
-  Sparkles, Play, Pause, Layers, HelpCircle as HelpIcon, CheckCircle2, Sparkle, Server
+  Sparkles, Play, Pause, Layers, HelpCircle as HelpIcon, CheckCircle2, Sparkle, Server,
+  CreditCard
 } from 'lucide-react';
-import { IELTSTest, IELTSQuestion, TestCategory, TestType, QuestionType, PassageBlock, StudentLead, AdminUser } from '../types';
+import { IELTSTest, IELTSQuestion, TestCategory, TestType, QuestionType, PassageBlock, StudentLead, AdminUser, PaymentRequest } from '../types';
 import AdminUserStats from './AdminUserStats';
 import AdminServerMonitor from './AdminServerMonitor';
+import AdminPaymentRequests from './AdminPaymentRequests';
 import QuestionRenderer from './QuestionRenderer';
 
 interface AdminPanelProps {
@@ -22,6 +24,9 @@ interface AdminPanelProps {
   onUpdateStudents?: (updatedStudents: StudentLead[]) => void;
   adminUser?: AdminUser | null;
   onResetAnalytics?: () => void;
+  paymentRequests?: PaymentRequest[];
+  onApprovePayment?: (requestId: string) => void;
+  onRejectPayment?: (requestId: string, reason?: string) => void;
 }
 
 const ALL_QUESTION_TYPES: QuestionType[] = [
@@ -48,10 +53,13 @@ export default function AdminPanel({
   students = [],
   onUpdateStudents = () => {},
   adminUser = null,
-  onResetAnalytics
+  onResetAnalytics,
+  paymentRequests = [],
+  onApprovePayment = () => {},
+  onRejectPayment = () => {},
 }: AdminPanelProps) {
   // Navigation inside Admin Panel
-  const [viewMode, setViewMode] = useState<'user_stats' | 'server_monitor' | 'list' | 'form'>('user_stats');
+  const [viewMode, setViewMode] = useState<'user_stats' | 'server_monitor' | 'subscriptions' | 'list' | 'form'>('user_stats');
   const [editingTestId, setEditingTestId] = useState<string | null>(null);
   const [serverThresholdBreached, setServerThresholdBreached] = useState<boolean>(false);
   const [serverMaxPct, setServerMaxPct] = useState<number>(0);
@@ -491,6 +499,23 @@ export default function AdminPanel({
         </button>
 
         <button
+          onClick={() => setViewMode('subscriptions')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer relative ${
+            viewMode === 'subscriptions'
+              ? 'bg-rose-600 text-white shadow-md shadow-rose-100'
+              : 'bg-gray-50 text-gray-600 hover:bg-gray-100'
+          }`}
+        >
+          <CreditCard className="h-4 w-4" />
+          <span>Subscription Payments (BDT 199)</span>
+          {paymentRequests.filter(p => p.status === 'pending').length > 0 && (
+            <span className="bg-amber-400 text-slate-950 font-black text-[10px] px-2 py-0.5 rounded-full shadow-xs">
+              {paymentRequests.filter(p => p.status === 'pending').length} Pending
+            </span>
+          )}
+        </button>
+
+        <button
           onClick={() => setViewMode('list')}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
             viewMode === 'list' || viewMode === 'form'
@@ -502,6 +527,17 @@ export default function AdminPanel({
           <span>IELTS Test Content Bank ({tests.length})</span>
         </button>
       </div>
+
+      {/* Subscription Payments View */}
+      {viewMode === 'subscriptions' && (
+        <AdminPaymentRequests
+          paymentRequests={paymentRequests}
+          onApprovePayment={onApprovePayment}
+          onRejectPayment={onRejectPayment}
+          students={students}
+          onUpdateStudents={onUpdateStudents}
+        />
+      )}
 
       {/* User Statistics View */}
       {viewMode === 'user_stats' && (

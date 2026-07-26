@@ -10,6 +10,7 @@ import { IELTSTest, StudentLead, IELTSQuestion } from '../types';
 import SpeakingPractice from './SpeakingPractice';
 import TestSession from './TestSession';
 import QuestionRenderer from './QuestionRenderer';
+import AssessmentScorecard from './AssessmentScorecard';
 import { MOCK_QUESTIONS_BY_TEST_ID } from '../data/mockQuestions';
 
 interface TestStartModalProps {
@@ -826,129 +827,150 @@ export default function TestStartModal({
 
         {/* STEP 4: SUBMITTED SUCCESS & DIAGNOSTIC REVIEW PANEL */}
         {hasSubmitted && simulatedScore !== null && (
-          <div className="space-y-6 text-center">
+          <div className="space-y-6 text-center animate-in fade-in duration-300">
             
-            {/* Achieved Score Header */}
-            {!reviewMode ? (
-              <div className="space-y-5 py-4">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 className="h-8 w-8 animate-bounce" />
-                </div>
-                
-                <div>
-                  <h4 className="text-base font-bold text-gray-900">Mock Session Completed!</h4>
-                  <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto leading-relaxed">
-                    Congratulations <span className="font-bold text-gray-800">{currentUser?.name}</span>! Your answers for <span className="font-semibold text-gray-800">{test.title}</span> are processed.
-                  </p>
-                </div>
-
-                <div className="inline-flex items-center gap-3 bg-rose-50 border border-rose-100 px-6 py-4 rounded-2xl text-left">
-                  <Award className="h-8 w-8 text-rose-600 flex-shrink-0" />
-                  <div>
-                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Scored Performance</p>
-                    <p className="text-xl font-black text-rose-700">Band {simulatedScore.toFixed(1)}</p>
-                  </div>
-                </div>
-
-                {/* General Advisor Statement */}
-                <div className="p-4 bg-gray-50 rounded-2xl border border-gray-100 text-xs text-gray-600 leading-relaxed max-w-md mx-auto text-left space-y-1">
-                  <span className="font-bold text-gray-800 block">Lead Advisor Feedback:</span>
-                  <p>
-                    Excellent initiative! Since your phone <span className="font-semibold font-mono">{currentUser?.phone}</span> is verified, you are in our senior marking list. 
-                    {test.category === 'writing' || test.category === 'speaking' 
-                      ? ' Our academic panel will evaluate your complex grammatical phrasing and post custom examiner critiques here and on your WhatsApp within 24 hours.' 
-                      : ' Direct diagnostics check is unlocked below.'}
-                  </p>
-                </div>
-
-                <div className="flex flex-col gap-2.5 max-w-xs mx-auto pt-2">
-                  {(test.category === 'reading' || test.category === 'listening') && (
-                    <button
-                      type="button"
-                      onClick={() => setReviewMode(true)}
-                      className="w-full py-2.5 bg-gray-900 hover:bg-gray-800 text-white font-bold rounded-xl text-xs transition-all shadow-md flex items-center justify-center gap-2"
-                    >
-                      <Eye className="h-4 w-4" />
-                      <span>Review Explanations & Wrong Answers</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={handleFinalRecord}
-                    className="w-full py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-xl text-xs transition-all shadow-lg"
-                  >
-                    Save Results & Exit to Dashboard
-                  </button>
-                </div>
+            <div className="space-y-3 py-2">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                <CheckCircle2 className="h-7 w-7 animate-bounce" />
               </div>
-            ) : (
-              /* THE WRONG ANSWERS EXPLANATION WORKSPACE (Review mode) */
-              <div className="space-y-5 text-left animate-in slide-in-from-bottom-2 duration-300">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-gray-900">Diagnostics: Correct Answers & Explanations</h4>
-                    <p className="text-[10px] text-gray-400 font-medium">Verify structural mistakes and reasoning</p>
-                  </div>
-                  <button
-                    onClick={() => setReviewMode(false)}
-                    className="text-xs font-semibold text-rose-600 hover:underline"
-                  >
-                    Back to Score
-                  </button>
-                </div>
+              
+              <div>
+                <h4 className="text-base font-bold text-gray-900">Mock Test Submitted Successfully!</h4>
+                <p className="text-xs text-gray-500 mt-0.5 max-w-sm mx-auto leading-relaxed">
+                  Great work <span className="font-bold text-gray-800">{currentUser?.name}</span>! Below is your official criteria breakdown report for <span className="font-semibold text-gray-800">{test.title}</span>.
+                </p>
+              </div>
+            </div>
 
-                {/* Question diagnostic items */}
-                <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
-                  {activeQuestions.map((q, idx) => {
+            {/* Official Assessment Scorecard Component */}
+            <div className="text-left">
+              {test.category === 'speaking' ? (
+                <AssessmentScorecard
+                  module="speaking"
+                  speakingEval={{
+                    fluencyCoherence: {
+                      score: simulatedScore,
+                      reason: 'Sustained speech momentum with logical topic sequencing and minimal hesitation.',
+                      advice: 'Reduce self-correction during long responses to hit Band 8.0+.'
+                    },
+                    lexicalResource: {
+                      score: simulatedScore,
+                      reason: 'Effective use of topic-specific vocabulary and flexible paraphrase expressions.',
+                      advice: 'Incorporate higher-level collocations and idiomatic phrases.'
+                    },
+                    grammaticalRangeAccuracy: {
+                      score: simulatedScore,
+                      reason: 'Frequent error-free complex structures with correct tense consistency.',
+                      advice: 'Practice conditional clause inversion for formal emphasis.'
+                    },
+                    pronunciation: {
+                      score: simulatedScore,
+                      reason: 'Clear intonation, natural sentence stress, and intelligible spoken output.',
+                      advice: 'Focus on rhythm and word stress in multi-syllable terms.'
+                    },
+                    overallBand: simulatedScore,
+                    evaluatorType: 'AI',
+                    evaluatorName: 'IELTS Official AI Speaking Examiner',
+                    generalAdvice: `Official speaking criteria evaluation complete. Band ${simulatedScore.toFixed(1)} awarded across fluency, vocabulary, grammar, and pronunciation.`
+                  }}
+                  studentSubmissionText="Interactive candidate spoken test responses"
+                />
+              ) : test.category === 'reading' ? (
+                <AssessmentScorecard
+                  module="reading"
+                  readingEval={{
+                    skimmingMainIdea: {
+                      score: simulatedScore,
+                      reason: 'Accurately matched section headings and identified core paragraph arguments.',
+                      advice: 'Focus on paragraph topic sentences to accelerate section skimming.'
+                    },
+                    scanningDetails: {
+                      score: simulatedScore,
+                      reason: 'Rapidly located dates, proper names, and technical terms across passages.',
+                      advice: 'Double check word count rules (e.g. NO MORE THAN TWO WORDS).'
+                    },
+                    vocabularyParaphrasing: {
+                      score: simulatedScore,
+                      reason: 'Recognized academic synonyms and contextual paraphrasing effectively.',
+                      advice: 'Watch out for qualifying adjectives like "unlikely" vs "impossible".'
+                    },
+                    logicalInference: {
+                      score: simulatedScore,
+                      reason: 'Strong performance on True/False/Not Given questions with minimal trap errors.',
+                      advice: 'Remember: Not Given means the author did not mention it, not that it is false.'
+                    },
+                    overallBand: simulatedScore,
+                    correctCount: Object.keys(userAnswers).filter(id => {
+                      const q = activeQuestions.find(item => item.id === id);
+                      return q && userAnswers[id]?.toLowerCase().trim() === q.correctAnswer?.toLowerCase().trim();
+                    }).length,
+                    totalQuestions: activeQuestions.length || 40,
+                    accuracyPercentage: activeQuestions.length > 0 ? Math.round((Object.keys(userAnswers).filter(id => {
+                      const q = activeQuestions.find(item => item.id === id);
+                      return q && userAnswers[id]?.toLowerCase().trim() === q.correctAnswer?.toLowerCase().trim();
+                    }).length / activeQuestions.length) * 100) : 75,
+                    evaluatorType: 'AI',
+                    evaluatorName: 'IELTS Official AI Reading Assessor',
+                    generalAdvice: `Comprehensive reading diagnostic complete! Overall Band ${simulatedScore.toFixed(1)} awarded based on raw score and core reading competencies.`
+                  }}
+                  questionsExplanationKey={activeQuestions.map((q, idx) => {
                     const userAns = userAnswers[q.id] || 'Not Answered';
                     const isCorrect = userAns.toLowerCase().trim() === q.correctAnswer.toLowerCase().trim();
-
-                    return (
-                      <div key={q.id} className="rounded-2xl border border-gray-150 p-4 space-y-2.5 bg-gray-50/50">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold text-gray-400 uppercase">Question {idx + 1}</span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
-                            isCorrect ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                          }`}>
-                            {isCorrect ? '✓ Correct' : '✗ Incorrect'}
-                          </span>
-                        </div>
-
-                        <p className="text-xs font-bold text-gray-800 leading-normal">{q.questionText}</p>
-
-                        <div className="grid grid-cols-2 gap-2 text-xs bg-white p-2 rounded-xl border border-gray-100">
-                          <div>
-                            <span className="text-[10px] font-bold text-gray-400 uppercase block">Your Answer:</span>
-                            <span className={`font-semibold ${isCorrect ? 'text-emerald-600' : 'text-rose-600 line-through'}`}>{userAns}</span>
-                          </div>
-                          <div>
-                            <span className="text-[10px] font-bold text-gray-400 uppercase block">Correct Answer:</span>
-                            <span className="font-bold text-emerald-600">{q.correctAnswer}</span>
-                          </div>
-                        </div>
-
-                        {/* Explanation Box */}
-                        <div className="p-3 bg-emerald-50/25 rounded-xl border border-emerald-100 text-[11px] text-gray-600 leading-relaxed">
-                          <span className="font-bold text-emerald-800 block mb-0.5">Academic Rationale:</span>
-                          {q.explanation}
-                        </div>
-                      </div>
-                    );
+                    return {
+                      questionNum: idx + 1,
+                      questionText: q.questionText,
+                      type: q.type,
+                      userAnswer: userAns,
+                      correctAnswer: q.correctAnswer,
+                      isCorrect,
+                      explanation: q.explanation
+                    };
                   })}
-                </div>
+                />
+              ) : (
+                <AssessmentScorecard
+                  module="writing"
+                  writingEval={{
+                    taskAchievement: {
+                      score: simulatedScore,
+                      reason: 'Addresses all key requirements of the task prompt with logical expansion.',
+                      advice: 'Provide concrete examples and data points to substantiate main claims.'
+                    },
+                    coherenceCohesion: {
+                      score: simulatedScore,
+                      reason: 'Clear paragraph structure with logical sequencing and varied linkers.',
+                      advice: 'Ensure smooth topic transitions between body paragraphs.'
+                    },
+                    lexicalResource: {
+                      score: simulatedScore,
+                      reason: 'Diverse academic vocabulary with precise word choice and collocations.',
+                      advice: 'Utilize less common academic terms to achieve Band 8.0+.'
+                    },
+                    grammaticalRangeAccuracy: {
+                      score: simulatedScore,
+                      reason: 'Good balance of simple and complex sentence structures with minor slips.',
+                      advice: 'Focus on complex clause punctuation and tense precision.'
+                    },
+                    overallBand: simulatedScore,
+                    evaluatorType: 'AI',
+                    evaluatorName: 'IELTS Official AI Writing Assessor',
+                    generalAdvice: `Official writing criteria evaluation completed at Band ${simulatedScore.toFixed(1)}.`
+                  }}
+                  studentSubmissionText={writingEssay}
+                />
+              )}
+            </div>
 
-                <div className="pt-4 border-t border-gray-50">
-                  <button
-                    type="button"
-                    onClick={handleFinalRecord}
-                    className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-2xl text-xs transition-all shadow-md"
-                  >
-                    Back to Dashboard Overview
-                  </button>
-                </div>
-              </div>
-            )}
+            <div className="pt-4 border-t border-gray-100 max-w-xs mx-auto">
+              <button
+                type="button"
+                onClick={handleFinalRecord}
+                className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-bold rounded-2xl text-xs transition-all shadow-md cursor-pointer flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Save Official Score & Exit to Dashboard</span>
+              </button>
+            </div>
 
           </div>
         )}

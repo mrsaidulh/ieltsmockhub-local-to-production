@@ -947,14 +947,16 @@ export default function TestSession({
               <div className="rounded-2xl border border-gray-150 bg-gray-50 p-5 space-y-4 shadow-xs">
                 <div className="flex items-center gap-2">
                   <PenTool className="h-5 w-5 text-rose-500 flex-shrink-0" />
-                  <span className="text-xs font-extrabold text-gray-700 uppercase">Official Instructions</span>
+                  <span className="text-xs font-extrabold text-gray-700 uppercase">Official Task Prompts</span>
                 </div>
                 <div className="text-xs text-gray-600 leading-relaxed space-y-3 font-sans">
-                  {test.sections.map((section, sIdx) => (
-                    <p key={sIdx} className="bg-white p-3 rounded-xl border border-gray-100 shadow-2xs font-medium">
-                      {section}
-                    </p>
-                  ))}
+                  {test.sections
+                    .filter(s => !s.toLowerCase().includes('band 9 sample') && !s.toLowerCase().includes('model answer'))
+                    .map((section, sIdx) => (
+                      <p key={sIdx} className="bg-white p-3.5 rounded-xl border border-gray-100 shadow-2xs font-medium text-gray-800">
+                        {section}
+                      </p>
+                    ))}
                 </div>
               </div>
 
@@ -970,7 +972,7 @@ export default function TestSession({
             </div>
 
             {/* Right Editor Pane */}
-            <div className="bg-gray-50 p-6 overflow-y-auto flex flex-col">
+            <div className="bg-gray-50 p-6 overflow-y-auto flex flex-col h-full">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[10px] font-extrabold uppercase text-gray-400 tracking-wider">Candidate Response Workspace</span>
                 <span className={`text-xs font-bold font-mono px-3 py-1 rounded-full border ${
@@ -984,18 +986,9 @@ export default function TestSession({
               <textarea
                 value={writingEssay}
                 onChange={(e) => setWritingEssay(e.target.value)}
-                placeholder="Begin writing your academic essay response here. IELTS Mock Hub will perform real-time counts, grammars checklist, and band projection checks on submit..."
-                className="h-64 w-full rounded-2xl border border-gray-200 bg-white p-5 text-xs text-gray-800 outline-none transition-all placeholder:text-gray-400 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 shadow-inner font-sans leading-relaxed resize-none overflow-y-auto"
+                placeholder="Begin writing your academic essay response here. IELTS Mock Hub will perform real-time word counts, grammar analysis, and official criteria evaluation upon submission..."
+                className="flex-1 w-full min-h-[400px] rounded-2xl border border-gray-200 bg-white p-5 text-xs text-gray-800 outline-none transition-all placeholder:text-gray-400 focus:border-rose-500 focus:ring-1 focus:ring-rose-500 shadow-inner font-sans leading-relaxed resize-none overflow-y-auto"
               />
-
-              {/* Real-time 4-Criteria Writing Assessment System */}
-              <div className="mt-4">
-                <AssessmentScorecard
-                  module="writing"
-                  editable={true}
-                  studentSubmissionText={writingEssay}
-                />
-              </div>
             </div>
           </div>
         ) : (
