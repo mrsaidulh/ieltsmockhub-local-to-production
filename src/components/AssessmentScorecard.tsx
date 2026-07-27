@@ -397,11 +397,14 @@ export default function AssessmentScorecard({
               {isWriting ? <PenTool className="h-6 w-6 text-white" /> : isReading ? <BookOpen className="h-6 w-6 text-white" /> : <Mic className="h-6 w-6 text-white" />}
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded text-white">
                   {isWriting ? 'Writing Module' : isReading ? 'Reading Module' : 'Speaking Module'}
                 </span>
-                <span className="text-xs text-white/80">4 Assessment Criteria (25% each)</span>
+                <span className="text-xs text-white/80">4 Criteria</span>
+                <span className="text-[10px] font-semibold bg-black/30 border border-white/20 px-2 py-0.5 rounded-full text-white/90 flex items-center gap-1 font-mono">
+                  Engine: {isWriting ? (wEval.evaluatorName || 'Local Ollama') : isReading ? (readingEval?.evaluatorName || 'IELTS Reading Engine') : (sEval.evaluatorName || 'Local Ollama')}
+                </span>
               </div>
               <h3 className="text-lg font-bold text-white mt-0.5">
                 {isWriting ? 'Official Writing Criteria Assessment' : isReading ? 'Official Reading Skills Assessment' : 'Official Speaking Criteria Assessment'}

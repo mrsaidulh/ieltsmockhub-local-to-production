@@ -220,9 +220,41 @@ app.post('/api/admin/flush-cache', (_req, res) => {
   });
 });
 
+// Server-side buffer for Ollama execution task logs
+const serverOllamaLogs: Array<{
+  timestamp: string;
+  action: string;
+  endpoint: string;
+  model: string;
+  status: 'success' | 'failed' | 'pending';
+  durationMs: number;
+  details: string;
+}> = [{
+  timestamp: new Date().toLocaleTimeString(),
+  action: 'Ollama Engine Initialized',
+  endpoint: process.env.LOCAL_AI_URL || 'https://examiner.ieltsmockhub.com',
+  model: process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct',
+  status: 'success',
+  durationMs: 0,
+  details: 'Server ready to route Writing & Speaking evaluations to Local Ollama via Cloudflare Tunnel.'
+}];
+
+function pushOllamaLog(action: string, endpoint: string, model: string, status: 'success' | 'failed' | 'pending', durationMs: number, details: string) {
+  serverOllamaLogs.unshift({
+    timestamp: new Date().toLocaleTimeString(),
+    action,
+    endpoint,
+    model,
+    status,
+    durationMs,
+    details
+  });
+  if (serverOllamaLogs.length > 50) serverOllamaLogs.pop();
+}
+
 // Helper to communicate with local Ollama or vLLM server
 async function callOllamaAI(systemInstruction: string, userPrompt: string, customUrl?: string, customModel?: string) {
-  const baseUrl = (customUrl || process.env.LOCAL_AI_URL || 'http://localhost:11434').replace(/\/$/, '');
+  const baseUrl = (customUrl || process.env.LOCAL_AI_URL || 'https://examiner.ieltsmockhub.com').replace(/\/$/, '');
   const model = customModel || process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct';
   const apiKey = process.env.LOCAL_AI_API_KEY || process.env.LOCAL_AI_SECRET;
   const isV1 = baseUrl.endsWith('/v1');
@@ -234,6 +266,8 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
     headers['X-API-Key'] = apiKey;
   }
 
+  const startTime = Date.now();
+
   const cleanJsonResponse = (rawText: string) => {
     let text = rawText.trim();
     if (text.startsWith('```json')) {
@@ -244,45 +278,68 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
     return JSON.parse(text);
   };
 
-  if (isV1) {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: userPrompt }
-        ],
-        response_format: { type: 'json_object' },
-        temperature: 0.3
-      })
-    });
-    if (!response.ok) throw new Error(`Local AI error (${response.status}): ${await response.text()}`);
-    const data: any = await response.json();
-    const text = data.choices?.[0]?.message?.content || '{}';
-    return cleanJsonResponse(text);
-  } else {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content: userPrompt }
-        ],
-        format: 'json',
-        stream: false,
-        options: { temperature: 0.3 }
-      })
-    });
-    if (!response.ok) throw new Error(`Local Ollama error (${response.status}): ${await response.text()}`);
-    const data: any = await response.json();
-    const text = data.message?.content || '{}';
-    return cleanJsonResponse(text);
+  try {
+    let textResponse = '';
+    if (isV1) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt }
+          ],
+          response_format: { type: 'json_object' },
+          temperature: 0.3
+        })
+      });
+      if (!response.ok) {
+        const errBody = await response.text();
+        throw new Error(`Ollama HTTP ${response.status}: ${errBody}`);
+      }
+      const data: any = await response.json();
+      textResponse = data.choices?.[0]?.message?.content || '{}';
+    } else {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt }
+          ],
+          format: 'json',
+          stream: false,
+          options: { temperature: 0.3 }
+        })
+      });
+      if (!response.ok) {
+        const errBody = await response.text();
+        throw new Error(`Ollama HTTP ${response.status}: ${errBody}`);
+      }
+      const data: any = await response.json();
+      textResponse = data.message?.content || '{}';
+    }
+
+    const duration = Date.now() - startTime;
+    pushOllamaLog('Evaluation Request', baseUrl, model, 'success', duration, `Evaluation completed successfully (${textResponse.length} chars returned)`);
+    return cleanJsonResponse(textResponse);
+  } catch (err: any) {
+    const duration = Date.now() - startTime;
+    pushOllamaLog('Evaluation Request', baseUrl, model, 'failed', duration, err.message || 'Call failed');
+    throw err;
   }
 }
+
+// Endpoint to fetch real server-side Ollama task logs
+app.get('/api/admin/ollama-logs', (_req, res) => {
+  return res.json({
+    success: true,
+    logs: serverOllamaLogs
+  });
+});
 
 // Endpoint to test and verify Local Ollama AI Connection
 app.post('/api/admin/test-ollama', async (req, res) => {
@@ -383,6 +440,9 @@ app.post('/api/ai/evaluate-writing', async (req, res) => {
 3. Lexical Resource
 4. Grammatical Range and Accuracy
 
+CRITICAL OFF-TOPIC / RELEVANCE MANDATE:
+If the candidate's submission is off-topic, nonsense, gibberish, or irrelevant to the prompt/task, you MUST assign Task Achievement/Response a score of 1.0 to 2.0 and cap the overall Band score strictly at 1.0 to 3.0. In the reason field, explicitly state that the essay failed to address the given question or is completely irrelevant.
+
 Score each criterion strictly from 0.0 to 9.0 (in increments of 0.5).
 Calculate the overall band score rounded to the nearest 0.5.
 Provide detailed reasons, specific actionable advice for reaching higher bands, a general diagnostic summary, and an improved Band 8.5+ rewritten version of the candidate's response.
@@ -396,8 +456,9 @@ Candidate Submission:
 ${essay}
 """`;
 
-    // Check if Local AI or Ollama is explicitly enabled or requested
-    const useLocalAi = process.env.USE_LOCAL_AI === 'true' || !!process.env.LOCAL_AI_URL;
+    // Attempt Local Ollama by default unless explicitly disabled via USE_LOCAL_AI=false
+    const useLocalAi = process.env.USE_LOCAL_AI !== 'false';
+    let ollamaErrorMsg = '';
 
     if (useLocalAi) {
       try {
@@ -407,12 +468,13 @@ ${essay}
           data: {
             ...parsed,
             evaluatorType: 'Local AI Engine',
-            evaluatorName: `Local Ollama (${process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct'})`,
+            evaluatorName: `Local Ollama (${process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct'} via examiner.ieltsmockhub.com)`,
             evaluatedAt: new Date().toISOString().split('T')[0],
           }
         });
       } catch (ollamaErr: any) {
-        console.warn('Local Ollama writing evaluation failed, trying Gemini fallback:', ollamaErr.message);
+        ollamaErrorMsg = ollamaErr.message || 'Ollama connection failed';
+        console.warn('Local Ollama writing evaluation failed, trying Gemini fallback:', ollamaErrorMsg);
         if (!process.env.GEMINI_API_KEY) throw ollamaErr;
       }
     }
@@ -485,8 +547,8 @@ ${essay}
       success: true,
       data: {
         ...parsed,
-        evaluatorType: 'AI',
-        evaluatorName: 'IELTS Gemini AI Evaluator Pro',
+        evaluatorType: 'AI Fallback',
+        evaluatorName: `Gemini AI Evaluator Pro (${ollamaErrorMsg ? 'Fallback - Ollama failed: ' + ollamaErrorMsg : 'Standard'})`,
         evaluatedAt: new Date().toISOString().split('T')[0],
       },
     });
@@ -510,6 +572,9 @@ app.post('/api/ai/evaluate-speaking', async (req, res) => {
 3. Grammatical Range and Accuracy (GRA)
 4. Pronunciation (P) - based on clarity, pace, phrasing, and speech markers.
 
+CRITICAL OFF-TOPIC / RELEVANCE MANDATE:
+If the candidate's spoken speech is off-topic, nonsense, gibberish, or irrelevant to the cue card topic, you MUST assign Fluency and Coherence a score of 1.0 to 2.0 and cap the overall Band score strictly at 1.0 to 3.0. In the reason field, explicitly state that the response failed to address the cue card topic or was off-topic.
+
 Score each criterion from 0.0 to 9.0 (in 0.5 increments).
 Calculate overall band score rounded to nearest 0.5.
 Identify filler words/hesitations, grammar errors with corrections, and provide advanced Band 8.0+ topic vocabulary suggestions.`;
@@ -522,8 +587,9 @@ Candidate Speech Transcript:
 ${transcript}
 """`;
 
-    // Check if Local AI or Ollama is explicitly enabled or requested
-    const useLocalAi = process.env.USE_LOCAL_AI === 'true' || !!process.env.LOCAL_AI_URL;
+    // Attempt Local Ollama by default unless explicitly disabled via USE_LOCAL_AI=false
+    const useLocalAi = process.env.USE_LOCAL_AI !== 'false';
+    let ollamaErrorMsg = '';
 
     if (useLocalAi) {
       try {
@@ -533,12 +599,13 @@ ${transcript}
           data: {
             ...parsed,
             evaluatorType: 'Local AI Engine',
-            evaluatorName: `Local Ollama (${process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct'})`,
+            evaluatorName: `Local Ollama (${process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct'} via examiner.ieltsmockhub.com)`,
             evaluatedAt: new Date().toISOString().split('T')[0],
           }
         });
       } catch (ollamaErr: any) {
-        console.warn('Local Ollama speaking evaluation failed, trying Gemini fallback:', ollamaErr.message);
+        ollamaErrorMsg = ollamaErr.message || 'Ollama connection failed';
+        console.warn('Local Ollama speaking evaluation failed, trying Gemini fallback:', ollamaErrorMsg);
         if (!process.env.GEMINI_API_KEY) throw ollamaErr;
       }
     }
@@ -627,8 +694,8 @@ ${transcript}
       success: true,
       data: {
         ...parsed,
-        evaluatorType: 'AI',
-        evaluatorName: 'IELTS Gemini AI Speaking Assessor',
+        evaluatorType: 'AI Fallback',
+        evaluatorName: `IELTS Gemini AI Speaking Assessor (${ollamaErrorMsg ? 'Fallback - Ollama failed: ' + ollamaErrorMsg : 'Standard'})`,
         evaluatedAt: new Date().toISOString().split('T')[0],
       },
     });

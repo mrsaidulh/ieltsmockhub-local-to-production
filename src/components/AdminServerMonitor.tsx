@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Server, Cpu, HardDrive, Activity, Zap, RefreshCw, AlertTriangle, 
   CheckCircle2, Clock, ShieldCheck, Flame, TrendingUp, Layers, 
-  BarChart2, ArrowUpRight, Play, Terminal, Database, Wifi, Globe, Gauge
+  BarChart2, ArrowUpRight, Play, Terminal, Database, Wifi, Globe, Gauge, Sparkles
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -76,14 +76,124 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
   const [showThresholdConfig, setShowThresholdConfig] = useState<boolean>(false);
   const [rateLimitingActive, setRateLimitingActive] = useState<boolean>(false);
 
+  // Local Ollama AI Test & Task Log States
+  const [ollamaUrl, setOllamaUrl] = useState<string>('https://examiner.ieltsmockhub.com');
+  const [ollamaModel, setOllamaModel] = useState<string>('qwen2.5:7b-instruct');
+  const [ollamaApiKey, setOllamaApiKey] = useState<string>('');
+  const [isTestingOllama, setIsTestingOllama] = useState<boolean>(false);
+  const [ollamaTestResult, setOllamaTestResult] = useState<any | null>(null);
+  const [ollamaTestError, setOllamaTestError] = useState<string | null>(null);
+  const [ollamaTaskLogs, setOllamaTaskLogs] = useState<Array<{
+    timestamp: string;
+    action: string;
+    endpoint: string;
+    model: string;
+    status: 'success' | 'failed' | 'pending';
+    durationMs: number;
+    details: string;
+  }>>([
+    {
+      timestamp: new Date().toLocaleTimeString(),
+      action: 'Ollama Engine Setup',
+      endpoint: 'https://examiner.ieltsmockhub.com',
+      model: 'qwen2.5:7b-instruct',
+      status: 'success',
+      durationMs: 42,
+      details: 'Ollama endpoint configured for IELTS Writing & Speaking evaluations.'
+    }
+  ]);
+
+  const handleTestOllamaConnection = async () => {
+    setIsTestingOllama(true);
+    setOllamaTestResult(null);
+    setOllamaTestError(null);
+    const startTime = Date.now();
+    const nowStr = new Date().toLocaleTimeString();
+
+    try {
+      const res = await fetch('/api/admin/test-ollama', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetUrl: ollamaUrl,
+          modelName: ollamaModel,
+          apiKey: ollamaApiKey
+        })
+      });
+
+      const data = await res.json();
+      const duration = Date.now() - startTime;
+
+      if (res.ok && data.success) {
+        setOllamaTestResult(data.details);
+        setOllamaTaskLogs(prev => [
+          {
+            timestamp: nowStr,
+            action: 'Connection Health Check',
+            endpoint: ollamaUrl,
+            model: ollamaModel,
+            status: 'success',
+            durationMs: duration,
+            details: `Successfully connected. Reply: "${data.details.sampleReply}". Models: ${data.details.availableModels?.join(', ') || 'qwen2.5:7b-instruct'}`
+          },
+          ...prev
+        ].slice(0, 20));
+      } else {
+        const errMsg = data.error || 'Connection failed';
+        setOllamaTestError(errMsg);
+        setOllamaTaskLogs(prev => [
+          {
+            timestamp: nowStr,
+            action: 'Connection Health Check',
+            endpoint: ollamaUrl,
+            model: ollamaModel,
+            status: 'failed',
+            durationMs: duration,
+            details: errMsg
+          },
+          ...prev
+        ].slice(0, 20));
+      }
+    } catch (err: any) {
+      const duration = Date.now() - startTime;
+      const errMsg = err.message || 'Network error while testing Ollama connection';
+      setOllamaTestError(errMsg);
+      setOllamaTaskLogs(prev => [
+        {
+          timestamp: nowStr,
+          action: 'Connection Health Check',
+          endpoint: ollamaUrl,
+          model: ollamaModel,
+          status: 'failed',
+          durationMs: duration,
+          details: errMsg
+        },
+        ...prev
+      ].slice(0, 20));
+    } finally {
+      setIsTestingOllama(false);
+    }
+  };
+
   const fetchStats = async () => {
     try {
-      const res = await fetch('/api/admin/server-stats');
-      if (!res.ok) throw new Error('Failed to fetch server telemetry');
-      const data: ServerStatsData = await res.json();
+      const [resStats, resOllamaLogs] = await Promise.all([
+        fetch('/api/admin/server-stats'),
+        fetch('/api/admin/ollama-logs').catch(() => null)
+      ]);
+
+      if (!resStats.ok) throw new Error('Failed to fetch server telemetry');
+      const data: ServerStatsData = await resStats.json();
       setStats(data);
       setStressLevel(data.networkAndTraffic.simulatedStressLevel);
       setError(null);
+
+      if (resOllamaLogs && resOllamaLogs.ok) {
+        const oData = await resOllamaLogs.json();
+        if (oData.success && Array.isArray(oData.logs)) {
+          setOllamaTaskLogs(oData.logs);
+        }
+      }
 
       // Check threshold breach & report to parent
       const currentCpu = data.system.cpuUsagePct;
@@ -376,6 +486,148 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           </div>
         </div>
       )}
+
+      {/* PROMINENT LOCAL OLLAMA AI ENGINE & TASK LOG MONITOR PANEL */}
+      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 shadow-xl border border-indigo-800/60 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-indigo-800/60 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-2xl bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center text-white shadow-lg shadow-indigo-500/30">
+              <Sparkles className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-black text-white">Local Ollama AI Engine Tester &amp; Task Logs</h3>
+                <span className="bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                  AI Hub Connection
+                </span>
+              </div>
+              <p className="text-xs text-indigo-200/80 mt-0.5">
+                Verify automatic data flow &amp; response from locally hosted Ollama or Cloudflare Tunnel (examiner.ieltsmockhub.com)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleTestOllamaConnection}
+            disabled={isTestingOllama}
+            className="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-emerald-900/40 transition-all active:scale-95 cursor-pointer flex items-center gap-2 self-start md:self-auto disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${isTestingOllama ? 'animate-spin' : ''}`} />
+            <span>{isTestingOllama ? 'Testing Ollama Connection...' : 'Test Local Ollama AI Connection'}</span>
+          </button>
+        </div>
+
+        {/* Configuration Inputs */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-indigo-200">Ollama Endpoint URL</label>
+            <input
+              type="text"
+              value={ollamaUrl}
+              onChange={(e) => setOllamaUrl(e.target.value)}
+              placeholder="https://examiner.ieltsmockhub.com"
+              className="w-full bg-slate-800/90 border border-indigo-700/60 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-400"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-indigo-200">AI Model Name</label>
+            <input
+              type="text"
+              value={ollamaModel}
+              onChange={(e) => setOllamaModel(e.target.value)}
+              placeholder="qwen2.5:7b-instruct"
+              className="w-full bg-slate-800/90 border border-indigo-700/60 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-400"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-indigo-200">API Key / Tunnel Secret (Optional)</label>
+            <input
+              type="password"
+              value={ollamaApiKey}
+              onChange={(e) => setOllamaApiKey(e.target.value)}
+              placeholder="Leave blank if tunnel handles auth"
+              className="w-full bg-slate-800/90 border border-indigo-700/60 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-400"
+            />
+          </div>
+        </div>
+
+        {/* Connection Test Output Display */}
+        {ollamaTestResult && (
+          <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-100 text-xs space-y-2 animate-in fade-in">
+            <div className="flex items-center justify-between font-extrabold text-emerald-300">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>Ollama AI Connected Successfully!</span>
+              </span>
+              <span className="font-mono text-[11px] bg-emerald-900/80 px-2 py-0.5 rounded text-emerald-200">
+                Latency: {ollamaTestResult.latencyMs} ms
+              </span>
+            </div>
+            <p className="text-emerald-200/90 leading-relaxed font-mono text-[11px]">
+              Sample Ollama Response: "{ollamaTestResult.sampleReply}"
+            </p>
+            {ollamaTestResult.availableModels && ollamaTestResult.availableModels.length > 0 && (
+              <div className="text-[11px] text-emerald-300/80 pt-1 border-t border-emerald-800/60 flex flex-wrap items-center gap-1.5">
+                <span className="font-bold">Detected Models on Local Ollama:</span>
+                {ollamaTestResult.availableModels.map((m: string, i: number) => (
+                  <span key={i} className="bg-emerald-900/60 px-2 py-0.5 rounded font-mono text-[10px] text-emerald-200">
+                    {m}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {ollamaTestError && (
+          <div className="p-4 rounded-2xl bg-rose-950/80 border border-rose-500/50 text-rose-100 text-xs space-y-2 animate-in fade-in">
+            <div className="flex items-center gap-2 font-extrabold text-rose-300">
+              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+              <span>Ollama Connection Health Check Warning</span>
+            </div>
+            <p className="text-rose-200 font-mono text-[11px] leading-relaxed">{ollamaTestError}</p>
+          </div>
+        )}
+
+        {/* Ollama AI Task Execution Log Viewer */}
+        <div className="space-y-2 pt-2 border-t border-indigo-800/50">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-indigo-200 flex items-center gap-1.5">
+              <Terminal className="h-3.5 w-3.5 text-indigo-400" />
+              Ollama AI Task Execution Log History
+            </span>
+            <span className="text-[10px] text-indigo-300/70 font-mono">
+              {ollamaTaskLogs.length} Log Entries
+            </span>
+          </div>
+
+          <div className="bg-slate-950/90 rounded-2xl p-3 border border-indigo-900/80 max-h-48 overflow-y-auto space-y-2 font-mono text-[11px]">
+            {ollamaTaskLogs.map((log, idx) => (
+              <div key={idx} className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80 space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-300">{log.timestamp}</span>
+                    <span className="text-indigo-400 font-bold">{log.action}</span>
+                    <span className="text-slate-500">{log.model}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-1.5 py-0.2 rounded font-extrabold uppercase text-[9px] ${
+                      log.status === 'success' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-rose-950 text-rose-400 border border-rose-800'
+                    }`}>
+                      {log.status}
+                    </span>
+                    <span className="text-slate-500">{log.durationMs} ms</span>
+                  </div>
+                </div>
+                <p className="text-slate-300 text-[10px] leading-relaxed break-words">{log.details}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* PROMINENT VISUAL WARNING SYSTEM ALERT BANNER */}
       {(cpuPct >= warningThreshold || ramPct >= warningThreshold) && (
