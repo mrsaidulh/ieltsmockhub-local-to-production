@@ -284,6 +284,91 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
   }
 }
 
+// Endpoint to test and verify Local Ollama AI Connection
+app.post('/api/admin/test-ollama', async (req, res) => {
+  const targetUrl = (req.body?.targetUrl || process.env.LOCAL_AI_URL || 'https://examiner.ieltsmockhub.com').replace(/\/$/, '');
+  const targetModel = req.body?.modelName || process.env.LOCAL_AI_MODEL || 'qwen2.5:7b-instruct';
+  const apiKey = req.body?.apiKey || process.env.LOCAL_AI_API_KEY;
+
+  const startTime = Date.now();
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) {
+      headers['Authorization'] = `Bearer ${apiKey}`;
+      headers['X-API-Key'] = apiKey;
+    }
+
+    // 1. Fetch available tags/models from Ollama
+    let availableModels: string[] = [];
+    let isReachable = false;
+    try {
+      const tagsRes = await fetch(`${targetUrl}/api/tags`, { headers });
+      if (tagsRes.ok) {
+        const tagsData: any = await tagsRes.json();
+        if (Array.isArray(tagsData.models)) {
+          availableModels = tagsData.models.map((m: any) => m.name || m.model);
+        }
+        isReachable = true;
+      }
+    } catch (_) {
+      // Tags endpoint might fail or be restricted, check root
+      try {
+        const rootRes = await fetch(`${targetUrl}/`, { headers });
+        if (rootRes.ok) isReachable = true;
+      } catch (rootErr: any) {
+        throw new Error(`Could not connect to Ollama at ${targetUrl}. Error: ${rootErr.message}`);
+      }
+    }
+
+    // 2. Perform a test chat completion
+    const testEndpoint = targetUrl.endsWith('/v1') ? `${targetUrl}/chat/completions` : `${targetUrl}/api/chat`;
+    const chatPayload = targetUrl.endsWith('/v1')
+      ? { model: targetModel, messages: [{ role: 'user', content: 'Say "Ollama connected!" in 3 words.' }] }
+      : { model: targetModel, messages: [{ role: 'user', content: 'Say "Ollama connected!" in 3 words.' }], stream: false };
+
+    const chatRes = await fetch(testEndpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(chatPayload)
+    });
+
+    if (!chatRes.ok) {
+      const errText = await chatRes.text();
+      throw new Error(`HTTP ${chatRes.status} from Ollama: ${errText}`);
+    }
+
+    const chatData: any = await chatRes.json();
+    const reply = targetUrl.endsWith('/v1') 
+      ? chatData.choices?.[0]?.message?.content 
+      : chatData.message?.content;
+
+    const durationMs = Date.now() - startTime;
+
+    return res.json({
+      success: true,
+      message: `Successfully connected to Ollama at ${targetUrl}!`,
+      details: {
+        url: targetUrl,
+        model: targetModel,
+        latencyMs: durationMs,
+        isReachable,
+        availableModels,
+        sampleReply: reply || 'Ollama response received successfully'
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: `Failed to connect to Ollama: ${err.message}`,
+      details: {
+        url: targetUrl,
+        model: targetModel,
+        latencyMs: Date.now() - startTime
+      }
+    });
+  }
+});
+
 // AI Real-time Writing Evaluation Endpoint
 app.post('/api/ai/evaluate-writing', async (req, res) => {
   try {

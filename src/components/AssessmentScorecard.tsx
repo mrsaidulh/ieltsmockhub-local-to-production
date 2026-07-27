@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   CheckCircle2, Sparkles, Award, MessageSquare, Lightbulb, 
-  ChevronDown, ChevronUp, FileText, Mic, PenTool, BookOpen, RefreshCw, UserCheck, Sliders, Check, X
+  ChevronDown, ChevronUp, FileText, Mic, PenTool, BookOpen, RefreshCw, UserCheck, Sliders, Check, X, AlertTriangle
 } from 'lucide-react';
 import { WritingEvaluation, SpeakingEvaluation, ReadingEvaluation, CriterionDetail } from '../types';
 
@@ -202,12 +202,20 @@ export default function AssessmentScorecard({
     if (onSaveEvaluation) onSaveEvaluation(updated);
   };
 
-  // Real AI evaluation generator via Gemini API
+  const [evalError, setEvalError] = useState<string | null>(null);
+  const [evalSuccessMsg, setEvalSuccessMsg] = useState<string | null>(null);
+
+  // Real AI evaluation generator via Gemini or Local Ollama API
   const triggerAIEvaluation = async () => {
     setIsGeneratingAI(true);
+    setEvalError(null);
+    setEvalSuccessMsg(null);
     try {
       if (isWriting) {
-        const textToEvaluate = studentSubmissionText || 'The provided essay addresses the prompt with various points.';
+        const textToEvaluate = studentSubmissionText?.trim() || '';
+        if (!textToEvaluate) {
+          throw new Error('Please type or paste an essay draft before requesting AI Band Score Evaluation.');
+        }
         const response = await fetch('/api/ai/evaluate-writing', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -221,12 +229,16 @@ export default function AssessmentScorecard({
         if (data.success && data.data) {
           const newWEval: WritingEvaluation = data.data;
           setWEval(newWEval);
+          setEvalSuccessMsg(`AI Writing Evaluation completed successfully via ${newWEval.evaluatorName || 'AI Engine'}!`);
           if (onSaveEvaluation) onSaveEvaluation(newWEval);
         } else {
-          throw new Error(data.error || 'AI evaluation failed');
+          throw new Error(data.error || 'AI Writing Evaluation failed. Ensure your server or Ollama tunnel is connected.');
         }
       } else if (module === 'speaking') {
-        const speechToEvaluate = studentSubmissionText || 'I would like to speak about my personal experience and views on this topic.';
+        const speechToEvaluate = studentSubmissionText?.trim() || '';
+        if (!speechToEvaluate) {
+          throw new Error('Please record or type your speaking transcript before requesting AI Band Score Evaluation.');
+        }
         const response = await fetch('/api/ai/evaluate-speaking', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -239,13 +251,15 @@ export default function AssessmentScorecard({
         if (data.success && data.data) {
           const newSEval: SpeakingEvaluation = data.data;
           setSEval(newSEval);
+          setEvalSuccessMsg(`AI Speaking Evaluation completed successfully via ${newSEval.evaluatorName || 'AI Engine'}!`);
           if (onSaveEvaluation) onSaveEvaluation(newSEval);
         } else {
-          throw new Error(data.error || 'AI speaking evaluation failed');
+          throw new Error(data.error || 'AI Speaking Evaluation failed. Ensure your server or Ollama tunnel is connected.');
         }
       }
     } catch (err: any) {
-      console.warn('Fallback to local assessment simulation', err);
+      console.warn('AI evaluation failed:', err);
+      setEvalError(err.message || 'AI Evaluation connection failed. Please check network or Ollama connection at examiner.ieltsmockhub.com.');
     } finally {
       setIsGeneratingAI(false);
     }
@@ -415,6 +429,53 @@ export default function AssessmentScorecard({
           </div>
         </div>
       </div>
+
+      {/* AI Evaluation Alert Notice Banners */}
+      {evalError && (
+        <div className="mx-5 my-3 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-amber-900 shadow-xs">
+          <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex-1 text-xs leading-relaxed">
+            <div className="font-bold text-amber-950 text-sm mb-1 flex items-center justify-between">
+              <span>AI Evaluation Alert Notice</span>
+              <button 
+                onClick={() => setEvalError(null)} 
+                className="text-amber-700 hover:text-amber-950 font-bold text-xs cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+            <p>{evalError}</p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <button
+                onClick={triggerAIEvaluation}
+                disabled={isGeneratingAI}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isGeneratingAI ? 'animate-spin' : ''}`} />
+                <span>{isGeneratingAI ? 'Retrying AI Evaluation...' : 'Retry AI Evaluation'}</span>
+              </button>
+              <span className="text-[11px] text-amber-800">
+                You can test and verify your connection in Admin Panel &rarr; Server Monitor &rarr; Test Local Ollama.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {evalSuccessMsg && (
+        <div className="mx-5 my-3 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-emerald-900 shadow-xs">
+          <div className="flex items-center gap-2.5 text-xs font-semibold">
+            <CheckCircle2 className="h-4.5 w-4.5 text-emerald-600 shrink-0" />
+            <span>{evalSuccessMsg}</span>
+          </div>
+          <button 
+            onClick={() => setEvalSuccessMsg(null)} 
+            className="text-emerald-700 hover:text-emerald-950 text-xs font-bold cursor-pointer"
+          >
+            &times;
+          </button>
+        </div>
+      )}
 
       {/* Reading Specific Raw Score Overview Banner */}
       {isReading && (
