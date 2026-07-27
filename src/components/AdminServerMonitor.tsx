@@ -111,6 +111,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
     const nowStr = new Date().toLocaleTimeString();
 
     try {
+      // 1. First, attempt Server-Side Test via /api/admin/test-ollama
       const res = await fetch('/api/admin/test-ollama', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -131,7 +132,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
         const pageTitle = titleMatch ? titleMatch[1] : 'Cloudflare HTML Error';
         data = {
           success: false,
-          error: `Cloudflare Tunnel returned an HTML page ("${pageTitle}") instead of JSON. Ollama on localhost:11434 is unreachable or blocked by Cloudflare Access.`
+          error: `Cloudflare Tunnel returned an HTML page ("${pageTitle}") instead of JSON. Ollama on localhost:11434 is unreachable or blocked by Cloudflare WAF / Bot Protection.`
         };
       }
       const duration = Date.now() - startTime;
@@ -141,7 +142,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
         setOllamaTaskLogs(prev => [
           {
             timestamp: nowStr,
-            action: 'Connection Health Check',
+            action: 'Server Health Check',
             endpoint: ollamaUrl,
             model: ollamaModel,
             status: 'success',
@@ -151,20 +152,65 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           ...prev
         ].slice(0, 20));
       } else {
-        const errMsg = data.error || 'Connection failed';
-        setOllamaTestError(errMsg);
-        setOllamaTaskLogs(prev => [
-          {
-            timestamp: nowStr,
-            action: 'Connection Health Check',
+        // Server-side test was blocked by Cloudflare or failed. Try Direct Browser Check!
+        let directBrowserSuccess = false;
+        let directModels: string[] = [];
+        let browserDuration = 0;
+
+        try {
+          const browserStart = Date.now();
+          const cleanUrl = ollamaUrl.replace(/\/$/, '');
+          const clientTagsRes = await fetch(`${cleanUrl}/api/tags`);
+          if (clientTagsRes.ok) {
+            const clientTagsData = await clientTagsRes.json();
+            if (Array.isArray(clientTagsData?.models)) {
+              directModels = clientTagsData.models.map((m: any) => m.name || m.model);
+            }
+            directBrowserSuccess = true;
+            browserDuration = Date.now() - browserStart;
+          }
+        } catch {
+          // Direct browser check also failed (e.g. CORS or network error)
+        }
+
+        if (directBrowserSuccess) {
+          setOllamaTestResult({
+            sampleReply: 'Ollama is online & responding directly in your browser!',
+            availableModels: directModels.length > 0 ? directModels : [ollamaModel],
+            durationMs: browserDuration,
             endpoint: ollamaUrl,
             model: ollamaModel,
-            status: 'failed',
-            durationMs: duration,
-            details: errMsg
-          },
-          ...prev
-        ].slice(0, 20));
+            isDirectBrowser: true
+          });
+
+          setOllamaTaskLogs(prev => [
+            {
+              timestamp: nowStr,
+              action: 'Direct Browser Health Check',
+              endpoint: ollamaUrl,
+              model: ollamaModel,
+              status: 'success',
+              durationMs: browserDuration,
+              details: `Browser Direct Connection SUCCESS! Detected models: ${directModels.join(', ') || ollamaModel}`
+            },
+            ...prev
+          ].slice(0, 20));
+        } else {
+          const errMsg = data.error || 'Connection failed';
+          setOllamaTestError(errMsg);
+          setOllamaTaskLogs(prev => [
+            {
+              timestamp: nowStr,
+              action: 'Connection Health Check',
+              endpoint: ollamaUrl,
+              model: ollamaModel,
+              status: 'failed',
+              durationMs: duration,
+              details: errMsg
+            },
+            ...prev
+          ].slice(0, 20));
+        }
       }
     } catch (err: any) {
       const duration = Date.now() - startTime;
@@ -605,23 +651,34 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
               {ollamaTestError}
             </p>
 
-            {(ollamaTestError.includes('HTML') || ollamaTestError.includes('JSON') || ollamaTestError.includes('<html')) && (
+            {(ollamaTestError.includes('HTML') || ollamaTestError.includes('JSON') || ollamaTestError.includes('<html') || ollamaTestError.includes('405')) && (
               <div className="p-3.5 bg-slate-900/95 rounded-xl border border-amber-500/40 text-amber-200 text-[11px] space-y-2.5">
                 <div className="font-bold text-amber-300 flex items-center gap-1.5">
                   <Globe className="h-4 w-4 text-amber-400 shrink-0" />
-                  <span>3 Steps to Resolve HTML Response Error:</span>
+                  <span>Why Browser Works but Server gets "405 Not Allowed" from Cloudflare:</span>
                 </div>
-                <ol className="list-decimal list-inside space-y-2 text-slate-300 text-[11px] leading-relaxed font-sans">
-                  <li>
-                    <strong className="text-white">Restart Ollama Application:</strong> You verified <code className="text-emerald-300">OLLAMA_ORIGINS = *</code> is set! However, Ollama only reads environment variables when restarted. Right-click the <strong className="text-amber-300">Ollama icon in Windows System Tray</strong> (near bottom-right clock) &rarr; <strong className="text-amber-300">Quit Ollama</strong>. Then launch Ollama again from Windows Start Menu.
-                  </li>
-                  <li>
-                    <strong className="text-white">Test Ollama Locally:</strong> Open <a href="http://127.0.0.1:11434" target="_blank" rel="noreferrer" className="text-cyan-400 underline font-mono">http://127.0.0.1:11434</a> in your browser. It should say <code className="text-emerald-300">"Ollama is running"</code>.
-                  </li>
-                  <li>
-                    <strong className="text-white">Check Cloudflare Access Rules:</strong> In Cloudflare Zero Trust Dashboard &rarr; <strong className="text-white">Access controls</strong> &rarr; <strong className="text-white">Applications</strong>, ensure <code className="text-emerald-300">examiner.ieltsmockhub.com</code> does NOT have an active Login/Access Policy blocking automated requests with a login page.
-                  </li>
-                </ol>
+                <div className="text-slate-300 text-[11px] leading-relaxed space-y-2">
+                  <p>
+                    When you open <code className="text-emerald-300">https://examiner.ieltsmockhub.com/api/tags</code> directly in your browser, Cloudflare allows it because your browser passes Cloudflare's Browser Check.
+                  </p>
+                  <p>
+                    However, when our web server (Cloud Run) calls <code className="text-emerald-300">examiner.ieltsmockhub.com</code>, Cloudflare's <strong className="text-amber-300">Bot Fight Mode / WAF Security Level</strong> blocks the cloud datacenter IP with a <strong className="text-rose-400">405 Not Allowed HTML page</strong>.
+                  </p>
+                  <div className="pt-2 border-t border-amber-500/30">
+                    <span className="font-bold text-white block mb-1">Quick Fix in Cloudflare Dashboard (30 Seconds):</span>
+                    <ol className="list-decimal list-inside space-y-1.5 text-slate-300 text-[11px]">
+                      <li>Go to <a href="https://dash.cloudflare.com" target="_blank" rel="noreferrer" className="text-cyan-400 underline font-mono">dash.cloudflare.com</a> &rarr; Select <strong className="text-white">ieltsmockhub.com</strong>.</li>
+                      <li>Go to <strong className="text-amber-300">Security</strong> &rarr; <strong className="text-amber-300">WAF</strong> &rarr; <strong className="text-white">Custom rules</strong> (or <strong className="text-white">Bots</strong>).</li>
+                      <li>Create a Custom Rule:
+                        <ul className="list-disc list-inside pl-4 mt-0.5 text-emerald-300 font-mono text-[10px]">
+                          <li>Field: <code className="text-white">Hostname</code> equals <code className="text-cyan-300">examiner.ieltsmockhub.com</code></li>
+                          <li>Action: <code className="text-emerald-400">Skip</code> &rarr; Select <code className="text-white font-bold">WAF Managed Rules, Bot Fight Mode & Security Level</code></li>
+                        </ul>
+                      </li>
+                      <li>OR under <strong className="text-amber-300">Security &rarr; Settings</strong>, set <strong className="text-white">Security Level</strong> for subdomain <code className="text-emerald-300">examiner.ieltsmockhub.com</code> to <strong className="text-emerald-300">Essentially Off</strong>.</li>
+                    </ol>
+                  </div>
+                </div>
               </div>
             )}
           </div>
