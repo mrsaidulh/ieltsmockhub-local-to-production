@@ -260,11 +260,18 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
   const isV1 = baseUrl.endsWith('/v1');
   const endpoint = isV1 ? `${baseUrl}/chat/completions` : `${baseUrl}/api/chat`;
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const baseHeaders: Record<string, string> = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'application/json, text/plain, */*'
+  };
   if (apiKey) {
-    headers['Authorization'] = `Bearer ${apiKey}`;
-    headers['X-API-Key'] = apiKey;
+    baseHeaders['Authorization'] = `Bearer ${apiKey}`;
+    baseHeaders['X-API-Key'] = apiKey;
   }
+  const postHeaders: Record<string, string> = {
+    ...baseHeaders,
+    'Content-Type': 'application/json'
+  };
 
   const startTime = Date.now();
 
@@ -286,7 +293,7 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
     if (isV1) {
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers,
+        headers: postHeaders,
         body: JSON.stringify({
           model,
           messages: [
@@ -309,7 +316,7 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
     } else {
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers,
+        headers: postHeaders,
         body: JSON.stringify({
           model,
           messages: [
@@ -358,17 +365,24 @@ app.post('/api/admin/test-ollama', async (req, res) => {
 
   const startTime = Date.now();
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const getHeaders: Record<string, string> = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*'
+    };
     if (apiKey) {
-      headers['Authorization'] = `Bearer ${apiKey}`;
-      headers['X-API-Key'] = apiKey;
+      getHeaders['Authorization'] = `Bearer ${apiKey}`;
+      getHeaders['X-API-Key'] = apiKey;
     }
+    const postHeaders: Record<string, string> = {
+      ...getHeaders,
+      'Content-Type': 'application/json'
+    };
 
     // 1. Fetch available tags/models from Ollama
     let availableModels: string[] = [];
     let isReachable = false;
     try {
-      const tagsRes = await fetch(`${targetUrl}/api/tags`, { headers });
+      const tagsRes = await fetch(`${targetUrl}/api/tags`, { headers: getHeaders });
       const rawTagsText = await tagsRes.text();
       const trimmedText = rawTagsText.trim();
 
@@ -402,7 +416,7 @@ app.post('/api/admin/test-ollama', async (req, res) => {
       if (tagsErr.message.includes('HTML page') || tagsErr.message.includes('FIX CHECKLIST')) throw tagsErr;
       // Tags endpoint might fail or be restricted, check root
       try {
-        const rootRes = await fetch(`${targetUrl}/`, { headers });
+        const rootRes = await fetch(`${targetUrl}/`, { headers: getHeaders });
         const rootText = await rootRes.text();
         const trimmedRoot = rootText.trim();
         if (trimmedRoot.startsWith('<') || trimmedRoot.toLowerCase().includes('<html')) {
@@ -427,7 +441,7 @@ app.post('/api/admin/test-ollama', async (req, res) => {
 
     const chatRes = await fetch(testEndpoint, {
       method: 'POST',
-      headers,
+      headers: postHeaders,
       body: JSON.stringify(chatPayload)
     });
 
