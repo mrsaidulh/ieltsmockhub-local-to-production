@@ -121,7 +121,19 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
         })
       });
 
-      const data = await res.json();
+      let data: any;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await res.json();
+      } else {
+        const rawText = await res.text();
+        const titleMatch = rawText.match(/<title>(.*?)<\/title>/i);
+        const pageTitle = titleMatch ? titleMatch[1] : 'Cloudflare HTML Error';
+        data = {
+          success: false,
+          error: `Cloudflare Tunnel returned an HTML page ("${pageTitle}") instead of JSON. Ollama on localhost:11434 is unreachable or blocked by Cloudflare Access.`
+        };
+      }
       const duration = Date.now() - startTime;
 
       if (res.ok && data.success) {
@@ -583,12 +595,35 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
         )}
 
         {ollamaTestError && (
-          <div className="p-4 rounded-2xl bg-rose-950/80 border border-rose-500/50 text-rose-100 text-xs space-y-2 animate-in fade-in">
+          <div className="p-4 rounded-2xl bg-rose-950/90 border border-rose-500/60 text-rose-100 text-xs space-y-3 animate-in fade-in">
             <div className="flex items-center gap-2 font-extrabold text-rose-300">
               <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
-              <span>Ollama Connection Health Check Warning</span>
+              <span>Ollama / Cloudflare Connection Diagnosis</span>
             </div>
-            <p className="text-rose-200 font-mono text-[11px] leading-relaxed">{ollamaTestError}</p>
+            
+            <p className="text-rose-200 font-mono text-[11px] leading-relaxed whitespace-pre-line bg-rose-900/40 p-2.5 rounded-xl border border-rose-800/60">
+              {ollamaTestError}
+            </p>
+
+            {(ollamaTestError.includes('HTML') || ollamaTestError.includes('JSON') || ollamaTestError.includes('<html')) && (
+              <div className="p-3.5 bg-slate-900/95 rounded-xl border border-amber-500/40 text-amber-200 text-[11px] space-y-2.5">
+                <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                  <Globe className="h-4 w-4 text-amber-400 shrink-0" />
+                  <span>3 Steps to Resolve HTML Response Error:</span>
+                </div>
+                <ol className="list-decimal list-inside space-y-2 text-slate-300 text-[11px] leading-relaxed font-sans">
+                  <li>
+                    <strong className="text-white">Restart Ollama Application:</strong> You verified <code className="text-emerald-300">OLLAMA_ORIGINS = *</code> is set! However, Ollama only reads environment variables when restarted. Right-click the <strong className="text-amber-300">Ollama icon in Windows System Tray</strong> (near bottom-right clock) &rarr; <strong className="text-amber-300">Quit Ollama</strong>. Then launch Ollama again from Windows Start Menu.
+                  </li>
+                  <li>
+                    <strong className="text-white">Test Ollama Locally:</strong> Open <a href="http://127.0.0.1:11434" target="_blank" rel="noreferrer" className="text-cyan-400 underline font-mono">http://127.0.0.1:11434</a> in your browser. It should say <code className="text-emerald-300">"Ollama is running"</code>.
+                  </li>
+                  <li>
+                    <strong className="text-white">Check Cloudflare Access Rules:</strong> In Cloudflare Zero Trust Dashboard &rarr; <strong className="text-white">Access controls</strong> &rarr; <strong className="text-white">Applications</strong>, ensure <code className="text-emerald-300">examiner.ieltsmockhub.com</code> does NOT have an active Login/Access Policy blocking automated requests with a login page.
+                  </li>
+                </ol>
+              </div>
+            )}
           </div>
         )}
 

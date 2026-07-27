@@ -270,6 +270,9 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
 
   const cleanJsonResponse = (rawText: string) => {
     let text = rawText.trim();
+    if (text.startsWith('<') || text.includes('<html') || text.includes('<!DOCTYPE html>')) {
+      throw new Error(`Cloudflare Tunnel endpoint (${baseUrl}) returned an HTML web page instead of Ollama's JSON API. Please verify Cloudflare Tunnel maps examiner.ieltsmockhub.com to HTTP://localhost:11434.`);
+    }
     if (text.startsWith('```json')) {
       text = text.replace(/^```json\s*/, '').replace(/\s*```$/, '');
     } else if (text.startsWith('```')) {
@@ -294,11 +297,14 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
           temperature: 0.3
         })
       });
+      const rawText = await response.text();
       if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`Ollama HTTP ${response.status}: ${errBody}`);
+        throw new Error(`Ollama HTTP ${response.status}: ${rawText}`);
       }
-      const data: any = await response.json();
+      if (rawText.trim().startsWith('<') || rawText.includes('<html')) {
+        throw new Error(`Cloudflare Tunnel returned HTML web page instead of JSON API. Map examiner.ieltsmockhub.com to http://localhost:11434.`);
+      }
+      const data: any = JSON.parse(rawText);
       textResponse = data.choices?.[0]?.message?.content || '{}';
     } else {
       const response = await fetch(endpoint, {
@@ -315,11 +321,14 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
           options: { temperature: 0.3 }
         })
       });
+      const rawText = await response.text();
       if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`Ollama HTTP ${response.status}: ${errBody}`);
+        throw new Error(`Ollama HTTP ${response.status}: ${rawText}`);
       }
-      const data: any = await response.json();
+      if (rawText.trim().startsWith('<') || rawText.includes('<html')) {
+        throw new Error(`Cloudflare Tunnel returned HTML web page instead of JSON API. Map examiner.ieltsmockhub.com to http://localhost:11434.`);
+      }
+      const data: any = JSON.parse(rawText);
       textResponse = data.message?.content || '{}';
     }
 
@@ -360,20 +369,53 @@ app.post('/api/admin/test-ollama', async (req, res) => {
     let isReachable = false;
     try {
       const tagsRes = await fetch(`${targetUrl}/api/tags`, { headers });
-      if (tagsRes.ok) {
-        const tagsData: any = await tagsRes.json();
-        if (Array.isArray(tagsData.models)) {
-          availableModels = tagsData.models.map((m: any) => m.name || m.model);
-        }
-        isReachable = true;
+      const rawTagsText = await tagsRes.text();
+      const trimmedText = rawTagsText.trim();
+
+      if (trimmedText.startsWith('<') || trimmedText.toLowerCase().includes('<html') || trimmedText.toLowerCase().includes('<!doctype html>')) {
+        // Extract page title or key text if possible
+        const titleMatch = rawTagsText.match(/<title>(.*?)<\/title>/i);
+        const pageTitle = titleMatch ? titleMatch[1] : 'Cloudflare Error / HTML Page';
+
+        throw new Error(
+          `Cloudflare Tunnel returned an HTML page ("${pageTitle}") instead of Ollama API JSON response.\n\n` +
+          `This means Cloudflare cannot reach your local Ollama instance on port 11434.\n\n` +
+          `FIX CHECKLIST:\n` +
+          `1. Ensure 'cloudflared' tunnel is actively running in PowerShell on your PC.\n` +
+          `2. Allow external origins in Ollama: Open PowerShell as Admin and run:\n` +
+          `   [System.Environment]::SetEnvironmentVariable('OLLAMA_ORIGINS', '*', 'User')\n` +
+          `   Then restart Ollama from System Tray.\n` +
+          `3. In Cloudflare Dashboard, ensure Public Hostname 'examiner.ieltsmockhub.com' points to 'HTTP' -> '127.0.0.1:11434'.`
+        );
       }
-    } catch (_) {
+
+      if (!tagsRes.ok) {
+        throw new Error(`Cloudflare Tunnel HTTP ${tagsRes.status}: ${rawTagsText.slice(0, 200)}`);
+      }
+
+      const tagsData: any = JSON.parse(rawTagsText);
+      if (Array.isArray(tagsData.models)) {
+        availableModels = tagsData.models.map((m: any) => m.name || m.model);
+      }
+      isReachable = true;
+    } catch (tagsErr: any) {
+      if (tagsErr.message.includes('HTML page') || tagsErr.message.includes('FIX CHECKLIST')) throw tagsErr;
       // Tags endpoint might fail or be restricted, check root
       try {
         const rootRes = await fetch(`${targetUrl}/`, { headers });
+        const rootText = await rootRes.text();
+        const trimmedRoot = rootText.trim();
+        if (trimmedRoot.startsWith('<') || trimmedRoot.toLowerCase().includes('<html')) {
+          const titleMatch = rootText.match(/<title>(.*?)<\/title>/i);
+          const pageTitle = titleMatch ? titleMatch[1] : 'Cloudflare Error Page';
+
+          throw new Error(
+            `Cloudflare Tunnel returned HTML ("${pageTitle}"). Cloudflare cannot reach Ollama at localhost:11434.`
+          );
+        }
         if (rootRes.ok) isReachable = true;
       } catch (rootErr: any) {
-        throw new Error(`Could not connect to Ollama at ${targetUrl}. Error: ${rootErr.message}`);
+        throw new Error(rootErr.message || `Could not connect to Ollama at ${targetUrl}`);
       }
     }
 
@@ -389,12 +431,19 @@ app.post('/api/admin/test-ollama', async (req, res) => {
       body: JSON.stringify(chatPayload)
     });
 
-    if (!chatRes.ok) {
-      const errText = await chatRes.text();
-      throw new Error(`HTTP ${chatRes.status} from Ollama: ${errText}`);
+    const rawChatText = await chatRes.text();
+    if (rawChatText.trim().startsWith('<') || rawChatText.includes('<html')) {
+      throw new Error(
+        `Ollama endpoint returned HTML instead of JSON.\n` +
+        `Please configure Cloudflare Tunnel Public Hostname target to HTTP://localhost:11434.`
+      );
     }
 
-    const chatData: any = await chatRes.json();
+    if (!chatRes.ok) {
+      throw new Error(`HTTP ${chatRes.status} from Ollama: ${rawChatText}`);
+    }
+
+    const chatData: any = JSON.parse(rawChatText);
     const reply = targetUrl.endsWith('/v1') 
       ? chatData.choices?.[0]?.message?.content 
       : chatData.message?.content;
