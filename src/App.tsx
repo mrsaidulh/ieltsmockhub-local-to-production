@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Sparkles, CheckCircle2, ChevronRight, X, 
+  Sparkles, CheckCircle2, ChevronRight, X, MessageSquare,
   ArrowUpRight, Info, Compass, Target, GraduationCap, Lock, Unlock, ShieldAlert
 } from 'lucide-react';
 import Header from './components/Header';
@@ -16,6 +16,7 @@ import StudentAuthModal from './components/StudentAuthModal';
 import StudentProfileModal from './components/StudentProfileModal';
 import SubscriptionModal from './components/SubscriptionModal';
 import LiveSpeakingView from './components/LiveSpeakingView';
+import FreeDialogueModal from './components/FreeDialogueModal';
 import SplashAnimation from './components/SplashAnimation';
 import { 
   INITIAL_USER_PROGRESS, MOCK_TESTS, 
@@ -42,6 +43,7 @@ export default function App() {
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showSubscriptionModal, setShowSubscriptionModal] = useState<boolean>(false);
+  const [showFreeDialogueModal, setShowFreeDialogueModal] = useState<boolean>(false);
 
   // Payment requests state
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>(() => getStoredPaymentRequests());
@@ -665,6 +667,7 @@ export default function App() {
         setShowAuthModal={setShowAuthModal}
         onOpenStudentProfile={() => setShowProfileModal(true)}
         onOpenSubscription={() => setShowSubscriptionModal(true)}
+        onOpenFreeDialogue={() => setShowFreeDialogueModal(true)}
       />
 
       {/* IELTS standard navigation menu */}
@@ -1006,6 +1009,17 @@ export default function App() {
           />
         )}
       </AnimatePresence>
+
+      {/* Free Visitor AI Voice Dialogue Modal */}
+      <AnimatePresence>
+        {showFreeDialogueModal && (
+          <FreeDialogueModal
+            isOpen={showFreeDialogueModal}
+            onClose={() => setShowFreeDialogueModal(false)}
+          />
+        )}
+      </AnimatePresence>
+
 
       {/* Floating Interactive Notification Toast */}
       <AnimatePresence>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { 
-  Search, GraduationCap, LogOut, User, Sparkles, Clock, CheckCircle2
+  Search, GraduationCap, LogOut, User, Sparkles, Clock, CheckCircle2, MessageSquare
 } from 'lucide-react';
 import { UserProgress, StudentLead } from '../types';
 import { isSubscriptionActive, getSubscriptionRemainingDays } from '../utils/subscriptionUtils';
@@ -17,6 +17,7 @@ interface HeaderProps {
   setShowAuthModal: (show: boolean) => void;
   onOpenStudentProfile?: () => void;
   onOpenSubscription?: () => void;
+  onOpenFreeDialogue?: () => void;
 }
 
 export default function Header({
@@ -25,6 +26,7 @@ export default function Header({
   setShowAuthModal,
   onOpenStudentProfile,
   onOpenSubscription,
+  onOpenFreeDialogue,
 }: HeaderProps) {
   const active = isSubscriptionActive(currentUser);
   const daysLeft = getSubscriptionRemainingDays(currentUser);
@@ -63,7 +65,21 @@ export default function Header({
         </div>
 
         {/* Right Section - User Profile & Subscription Badge */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+
+          {/* Free AI Visitor Dialogue Launcher Button */}
+          {onOpenFreeDialogue && (
+            <button
+              type="button"
+              onClick={onOpenFreeDialogue}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-rose-600 hover:from-indigo-700 hover:to-rose-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm shadow-indigo-100"
+              title="Speak on Any Topic with Kokoro AI Voice"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-rose-200" />
+              <span className="hidden sm:inline">Free AI Dialogue</span>
+              <span className="sm:hidden">Dialogue</span>
+            </button>
+          )}
           
           {/* Subscription Badge Button */}
           {currentUser && currentUser.verified ? (

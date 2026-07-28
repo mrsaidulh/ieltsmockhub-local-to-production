@@ -1009,6 +1009,75 @@ Guidelines:
   }
 });
 
+// AI Free-form Visitor Dialogue Endpoint (Open Topic Spoken Conversation)
+app.post('/api/ai/free-dialogue', async (req, res) => {
+  try {
+    const { messages, topic, persona } = req.body || {};
+    const ai = getGeminiClient();
+
+    const currentTopic = topic || 'General Everyday Conversation';
+    const currentPersona = persona || 'a friendly, articulate conversational companion';
+
+    const systemInstruction = `You are ${currentPersona} having an open, engaging spoken dialogue with a visitor.
+Topic of Discussion: "${currentTopic}"
+
+Guidelines for spoken dialogue:
+1. Keep your reply concise (1 to 3 short sentences max) as if speaking face-to-face in natural spoken conversation.
+2. Be warm, curious, and engaging.
+3. Ask a natural follow-up question or share a brief perspective to keep the dialogue flowing naturally.
+4. Do NOT use emojis, asterisks (**), hash symbols, bullet points, or special markdown formatting, because your response will be read aloud directly by Kokoro Neural Text-to-Speech. Use plain, natural English sentences only.`;
+
+    const formattedMessages = (messages || []).map((m: any) => ({
+      role: m.role === 'model' ? 'model' : 'user',
+      parts: [{ text: m.text }],
+    }));
+
+    if (formattedMessages.length === 0) {
+      formattedMessages.push({
+        role: 'user',
+        parts: [{ text: `Hi! I would like to talk about ${currentTopic}.` }],
+      });
+    }
+
+    const useLocalAi = process.env.USE_LOCAL_AI === 'true' || !!process.env.LOCAL_AI_URL;
+
+    if (useLocalAi) {
+      try {
+        const conversationText = (messages || []).map((m: any) => `${m.role === 'model' ? 'AI' : 'Visitor'}: ${m.text}`).join('\n');
+        const userPrompt = `Conversation History:\n${conversationText}\n\nRespond to the visitor's latest statement about "${currentTopic}". Keep response clean, concise (1-3 plain sentences without markdown or emojis) for speech output. Return JSON with key "reply".`;
+        const resObj = await callOllamaAI(systemInstruction, userPrompt);
+        const cleanReply = (resObj.reply || resObj.response || resObj.message || 'That sounds fascinating! What made you interested in that?').replace(/[\*\#\_\`]/g, '').trim();
+        return res.json({
+          success: true,
+          reply: cleanReply,
+        });
+      } catch (ollamaErr: any) {
+        console.warn('Local Ollama free dialogue failed, trying Gemini fallback:', ollamaErr.message);
+        if (!process.env.GEMINI_API_KEY) throw ollamaErr;
+      }
+    }
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3.6-flash',
+      contents: formattedMessages,
+      config: {
+        systemInstruction,
+        temperature: 0.8,
+      },
+    });
+
+    const textOutput = response.text ? response.text.replace(/[\*\#\_\`]/g, '').trim() : 'That is very interesting! Tell me more about your thoughts on this topic.';
+
+    return res.json({
+      success: true,
+      reply: textOutput,
+    });
+  } catch (err: any) {
+    console.error('Free dialogue error:', err);
+    return res.status(500).json({ success: false, error: err.message || 'AI dialogue generation error' });
+  }
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
