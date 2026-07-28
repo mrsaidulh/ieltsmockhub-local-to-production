@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Server, Cpu, HardDrive, Activity, Zap, RefreshCw, AlertTriangle, 
   CheckCircle2, Clock, ShieldCheck, Flame, TrendingUp, Layers, 
-  BarChart2, ArrowUpRight, Play, Terminal, Database, Wifi, Globe, Gauge, Sparkles
+  BarChart2, ArrowUpRight, Play, Terminal, Database, Wifi, Globe, Gauge, Sparkles, Volume2, VolumeX
 } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -75,6 +75,120 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
   const [warningThreshold, setWarningThreshold] = useState<number>(80);
   const [showThresholdConfig, setShowThresholdConfig] = useState<boolean>(false);
   const [rateLimitingActive, setRateLimitingActive] = useState<boolean>(false);
+
+  // Local Kokoro TTS Test & Task Log States
+  const [kokoroUrl, setKokoroUrl] = useState<string>('https://tts.ieltsmockhub.com');
+  const [kokoroVoice, setKokoroVoice] = useState<string>('af_heart');
+  const [isTestingKokoro, setIsTestingKokoro] = useState<boolean>(false);
+  const [kokoroTestResult, setKokoroTestResult] = useState<any | null>(null);
+  const [kokoroTestError, setKokoroTestError] = useState<string | null>(null);
+  const [kokoroAudioUrl, setKokoroAudioUrl] = useState<string | null>(null);
+  const [kokoroTaskLogs, setKokoroTaskLogs] = useState<Array<{
+    timestamp: string;
+    action: string;
+    endpoint: string;
+    voice: string;
+    status: 'success' | 'failed' | 'pending';
+    durationMs: number;
+    details: string;
+  }>>([
+    {
+      timestamp: new Date().toLocaleTimeString(),
+      action: 'Kokoro TTS Engine Setup',
+      endpoint: 'https://tts.ieltsmockhub.com',
+      voice: 'af_heart',
+      status: 'success',
+      durationMs: 38,
+      details: 'Kokoro neural TTS endpoint configured for British/American AI Examiner voice synthesis.'
+    }
+  ]);
+
+  const handleTestKokoroConnection = async () => {
+    setIsTestingKokoro(true);
+    setKokoroTestResult(null);
+    setKokoroTestError(null);
+    setKokoroAudioUrl(null);
+    const startTime = Date.now();
+    const nowStr = new Date().toLocaleTimeString();
+
+    try {
+      const res = await fetch('/api/admin/test-tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetUrl: kokoroUrl,
+          voiceName: kokoroVoice
+        })
+      });
+
+      let data: any;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        data = await res.json();
+      } else {
+        const rawText = await res.text();
+        const titleMatch = rawText.match(/<title>(.*?)<\/title>/i);
+        const pageTitle = titleMatch ? titleMatch[1] : 'Cloudflare HTML Error';
+        data = {
+          success: false,
+          error: `Cloudflare Tunnel / WAF returned an HTML page ("${pageTitle}") instead of audio. Ensure Cloudflare WAF Skip Rule is active for tts.ieltsmockhub.com.`
+        };
+      }
+      const duration = Date.now() - startTime;
+
+      if (res.ok && data.success) {
+        setKokoroTestResult(data.details);
+        if (data.details?.audioBase64) {
+          setKokoroAudioUrl(data.details.audioBase64);
+        }
+        setKokoroTaskLogs(prev => [
+          {
+            timestamp: nowStr,
+            action: 'TTS Health Check',
+            endpoint: kokoroUrl,
+            voice: kokoroVoice,
+            status: 'success',
+            durationMs: duration,
+            details: `Successfully connected to Kokoro TTS at ${kokoroUrl}! Audio stream generated.`
+          },
+          ...prev
+        ].slice(0, 20));
+      } else {
+        const errMsg = data.error || 'Connection to Kokoro TTS failed';
+        setKokoroTestError(errMsg);
+        setKokoroTaskLogs(prev => [
+          {
+            timestamp: nowStr,
+            action: 'TTS Health Check',
+            endpoint: kokoroUrl,
+            voice: kokoroVoice,
+            status: 'failed',
+            durationMs: duration,
+            details: errMsg
+          },
+          ...prev
+        ].slice(0, 20));
+      }
+    } catch (err: any) {
+      const duration = Date.now() - startTime;
+      const errMsg = err.message || 'Network error while testing Kokoro connection';
+      setKokoroTestError(errMsg);
+      setKokoroTaskLogs(prev => [
+        {
+          timestamp: nowStr,
+          action: 'TTS Health Check',
+          endpoint: kokoroUrl,
+          voice: kokoroVoice,
+          status: 'failed',
+          durationMs: duration,
+          details: errMsg
+        },
+        ...prev
+      ].slice(0, 20));
+    } finally {
+      setIsTestingKokoro(false);
+    }
+  };
 
   // Local Ollama AI Test & Task Log States
   const [ollamaUrl, setOllamaUrl] = useState<string>('https://examiner.ieltsmockhub.com');
@@ -235,9 +349,10 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
 
   const fetchStats = async () => {
     try {
-      const [resStats, resOllamaLogs] = await Promise.all([
+      const [resStats, resOllamaLogs, resKokoroLogs] = await Promise.all([
         fetch('/api/admin/server-stats'),
-        fetch('/api/admin/ollama-logs').catch(() => null)
+        fetch('/api/admin/ollama-logs').catch(() => null),
+        fetch('/api/admin/kokoro-logs').catch(() => null)
       ]);
 
       if (!resStats.ok) throw new Error('Failed to fetch server telemetry');
@@ -250,6 +365,13 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
         const oData = await resOllamaLogs.json();
         if (oData.success && Array.isArray(oData.logs)) {
           setOllamaTaskLogs(oData.logs);
+        }
+      }
+
+      if (resKokoroLogs && resKokoroLogs.ok) {
+        const kData = await resKokoroLogs.json();
+        if (kData.success && Array.isArray(kData.logs)) {
+          setKokoroTaskLogs(kData.logs);
         }
       }
 
@@ -704,6 +826,176 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
                     <span className="font-bold text-slate-300">{log.timestamp}</span>
                     <span className="text-indigo-400 font-bold">{log.action}</span>
                     <span className="text-slate-500">{log.model}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-1.5 py-0.2 rounded font-extrabold uppercase text-[9px] ${
+                      log.status === 'success' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' : 'bg-rose-950 text-rose-400 border border-rose-800'
+                    }`}>
+                      {log.status}
+                    </span>
+                    <span className="text-slate-500">{log.durationMs} ms</span>
+                  </div>
+                </div>
+                <p className="text-slate-300 text-[10px] leading-relaxed break-words">{log.details}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* PROMINENT LOCAL KOKORO NEURAL TTS ENGINE & TASK LOG MONITOR PANEL */}
+      <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 shadow-xl border border-indigo-800/60 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-indigo-800/60 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-purple-500/30">
+              <Volume2 className="h-6 w-6 text-indigo-200" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-black text-white">Local Kokoro Neural TTS Engine Tester &amp; Audio Logs</h3>
+                <span className="bg-purple-500/30 text-purple-200 border border-purple-400/30 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                  Neural Voice Synthesis
+                </span>
+              </div>
+              <p className="text-xs text-indigo-200/80 mt-0.5">
+                Verify automatic audio generation &amp; response from local Kokoro TTS or Cloudflare Tunnel (tts.ieltsmockhub.com)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleTestKokoroConnection}
+            disabled={isTestingKokoro}
+            className="px-5 py-2.5 bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-purple-900/40 transition-all active:scale-95 cursor-pointer flex items-center gap-2 self-start md:self-auto disabled:opacity-50"
+          >
+            <RefreshCw className={`h-4 w-4 ${isTestingKokoro ? 'animate-spin' : ''}`} />
+            <span>{isTestingKokoro ? 'Synthesizing Test Audio...' : 'Test Local Kokoro TTS Connection'}</span>
+          </button>
+        </div>
+
+        {/* Configuration Inputs */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-indigo-200">Kokoro TTS Endpoint URL</label>
+            <input
+              type="text"
+              value={kokoroUrl}
+              onChange={(e) => setKokoroUrl(e.target.value)}
+              placeholder="https://tts.ieltsmockhub.com"
+              className="w-full bg-slate-800/90 border border-indigo-700/60 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-400"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-indigo-200">Kokoro Voice Model</label>
+            <select
+              value={kokoroVoice}
+              onChange={(e) => setKokoroVoice(e.target.value)}
+              className="w-full bg-slate-800/90 border border-indigo-700/60 rounded-xl px-3 py-2 text-xs font-mono text-white outline-none focus:border-indigo-400 cursor-pointer"
+            >
+              <option value="af_heart">af_heart (Female - Heart Accent)</option>
+              <option value="af_bella">af_bella (Female - Bella)</option>
+              <option value="am_adam">am_adam (Male - Adam)</option>
+              <option value="bf_emma">bf_emma (British Female - Emma)</option>
+              <option value="bm_george">bm_george (British Male - George)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Connection Test Output Display */}
+        {kokoroTestResult && (
+          <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-100 text-xs space-y-3 animate-in fade-in">
+            <div className="flex items-center justify-between font-extrabold text-emerald-300">
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <span>Kokoro Neural TTS Connected &amp; Synthesized Successfully!</span>
+              </span>
+              <span className="font-mono text-[11px] bg-emerald-900/80 px-2 py-0.5 rounded text-emerald-200">
+                Latency: {kokoroTestResult.durationMs} ms
+              </span>
+            </div>
+
+            <p className="text-emerald-200/90 leading-relaxed font-mono text-[11px]">
+              Sample Input Text: "{kokoroTestResult.sampleText || 'Kokoro neural text-to-speech engine connected successfully.'}"
+            </p>
+
+            {kokoroAudioUrl && (
+              <div className="p-3 bg-slate-900/90 rounded-xl border border-emerald-500/40 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-emerald-300">
+                  <span className="flex items-center gap-1.5">
+                    <Volume2 className="h-4 w-4 text-emerald-400" />
+                    <span>Live Sample Voice Playback:</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">{kokoroVoice}</span>
+                </div>
+                <audio controls src={kokoroAudioUrl} className="w-full h-8 rounded-lg outline-none" autoPlay />
+              </div>
+            )}
+          </div>
+        )}
+
+        {kokoroTestError && (
+          <div className="p-4 rounded-2xl bg-rose-950/90 border border-rose-500/60 text-rose-100 text-xs space-y-3 animate-in fade-in">
+            <div className="flex items-center gap-2 font-extrabold text-rose-300">
+              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+              <span>Kokoro TTS / Cloudflare Connection Diagnosis</span>
+            </div>
+            
+            <p className="text-rose-200 font-mono text-[11px] leading-relaxed whitespace-pre-line bg-rose-900/40 p-2.5 rounded-xl border border-rose-800/60">
+              {kokoroTestError}
+            </p>
+
+            {(kokoroTestError.includes('HTML') || kokoroTestError.includes('JSON') || kokoroTestError.includes('<html') || kokoroTestError.includes('405') || kokoroTestError.includes('502')) && (
+              <div className="p-3.5 bg-slate-900/95 rounded-xl border border-amber-500/40 text-amber-200 text-[11px] space-y-2.5">
+                <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                  <Globe className="h-4 w-4 text-amber-400 shrink-0" />
+                  <span>Fixing Cloudflare WAF for tts.ieltsmockhub.com (30 Seconds):</span>
+                </div>
+                <div className="text-slate-300 text-[11px] leading-relaxed space-y-2">
+                  <p>
+                    When our Cloud Run web app calls <code className="text-emerald-300">https://tts.ieltsmockhub.com/v1/audio/speech</code>, Cloudflare WAF blocks the server IP with a <strong className="text-rose-400">405 Not Allowed / HTML page</strong>.
+                  </p>
+                  <div className="pt-2 border-t border-amber-500/30">
+                    <span className="font-bold text-white block mb-1">Required Cloudflare Rule Setup:</span>
+                    <ol className="list-decimal list-inside space-y-1.5 text-slate-300 text-[11px]">
+                      <li>Open <a href="https://dash.cloudflare.com" target="_blank" rel="noreferrer" className="text-cyan-400 underline font-mono">dash.cloudflare.com</a> &rarr; Select <strong className="text-white">ieltsmockhub.com</strong>.</li>
+                      <li>Go to <strong className="text-amber-300">Security</strong> &rarr; <strong className="text-amber-300">WAF</strong> &rarr; <strong className="text-white">Custom rules</strong>.</li>
+                      <li>Create a Custom Rule for TTS:
+                        <ul className="list-disc list-inside pl-4 mt-0.5 text-emerald-300 font-mono text-[10px]">
+                          <li>Field: <code className="text-white">Hostname</code> equals <code className="text-cyan-300">tts.ieltsmockhub.com</code></li>
+                          <li>Action: <code className="text-emerald-400">Skip</code> &rarr; Check <code className="text-white font-bold">WAF Managed Rules, Bot Fight Mode & Security Level</code></li>
+                        </ul>
+                      </li>
+                      <li>OR under <strong className="text-amber-300">Security &rarr; Settings</strong>, set <strong className="text-white">Security Level</strong> for <code className="text-emerald-300">tts.ieltsmockhub.com</code> to <strong className="text-emerald-300">Essentially Off</strong>.</li>
+                    </ol>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Kokoro TTS Task Execution Log Viewer */}
+        <div className="space-y-2 pt-2 border-t border-indigo-800/50">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold text-indigo-200 flex items-center gap-1.5">
+              <Terminal className="h-3.5 w-3.5 text-indigo-400" />
+              Kokoro Neural TTS Task Execution Log History
+            </span>
+            <span className="text-[10px] text-indigo-300/70 font-mono">
+              {kokoroTaskLogs.length} Log Entries
+            </span>
+          </div>
+
+          <div className="bg-slate-950/90 rounded-2xl p-3 border border-indigo-900/80 max-h-48 overflow-y-auto space-y-2 font-mono text-[11px]">
+            {kokoroTaskLogs.map((log, idx) => (
+              <div key={idx} className="p-2 rounded-xl bg-slate-900/80 border border-slate-800/80 space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-slate-400">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-300">{log.timestamp}</span>
+                    <span className="text-purple-400 font-bold">{log.action}</span>
+                    <span className="text-slate-500">{log.voice}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`px-1.5 py-0.2 rounded font-extrabold uppercase text-[9px] ${

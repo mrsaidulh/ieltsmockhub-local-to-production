@@ -225,7 +225,13 @@ export default function AssessmentScorecard({
             taskType: 'Task 2 Essay',
           }),
         });
-        const data = await response.json();
+        const rawText = await response.text();
+        let data: any = {};
+        if (rawText.trim().startsWith('<') || rawText.includes('<html') || rawText.includes('<!DOCTYPE html>')) {
+          throw new Error('Cloudflare WAF / Tunnel returned an HTML page instead of JSON API response. Ensure Cloudflare WAF Skip Rule is active for examiner.ieltsmockhub.com.');
+        } else {
+          try { data = JSON.parse(rawText); } catch (_) { throw new Error('Invalid JSON response from writing evaluation service.'); }
+        }
         if (data.success && data.data) {
           const newWEval: WritingEvaluation = data.data;
           setWEval(newWEval);
@@ -247,7 +253,13 @@ export default function AssessmentScorecard({
             transcript: speechToEvaluate,
           }),
         });
-        const data = await response.json();
+        const rawText = await response.text();
+        let data: any = {};
+        if (rawText.trim().startsWith('<') || rawText.includes('<html') || rawText.includes('<!DOCTYPE html>')) {
+          throw new Error('Cloudflare WAF / Tunnel returned an HTML page instead of JSON API response. Ensure Cloudflare WAF Skip Rule is active for examiner.ieltsmockhub.com.');
+        } else {
+          try { data = JSON.parse(rawText); } catch (_) { throw new Error('Invalid JSON response from speaking evaluation service.'); }
+        }
         if (data.success && data.data) {
           const newSEval: SpeakingEvaluation = data.data;
           setSEval(newSEval);

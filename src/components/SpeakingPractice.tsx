@@ -143,7 +143,13 @@ export default function SpeakingPractice({
         }),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = {};
+      if (rawText.trim().startsWith('<') || rawText.includes('<html') || rawText.includes('<!DOCTYPE html>')) {
+        throw new Error('Cloudflare WAF / Tunnel returned an HTML page instead of JSON API response.');
+      } else {
+        try { data = JSON.parse(rawText); } catch (_) { throw new Error('Invalid JSON from examiner service.'); }
+      }
       if (data.success && data.reply) {
         const aiMsg: ExaminerChatMessage = {
           id: `model_${Date.now()}`,

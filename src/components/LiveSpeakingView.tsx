@@ -575,7 +575,17 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
         })
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = {};
+      if (rawText.trim().startsWith('<') || rawText.includes('<html') || rawText.includes('<!DOCTYPE html>')) {
+        throw new Error('Cloudflare WAF / Tunnel returned HTML instead of JSON. Ensure a Cloudflare WAF Skip Rule is active for examiner.ieltsmockhub.com.');
+      } else {
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {
+          throw new Error('Invalid JSON response from examiner service.');
+        }
+      }
       if (data.success && data.reply) {
         const aiMsg: ChatMessage = {
           id: `model_${Date.now()}`,
@@ -779,7 +789,17 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
         })
       });
 
-      const resData = await response.json();
+      const rawEvalText = await response.text();
+      let resData: any = {};
+      if (rawEvalText.trim().startsWith('<') || rawEvalText.includes('<html') || rawEvalText.includes('<!DOCTYPE html>')) {
+        throw new Error('Cloudflare WAF or Tunnel returned an HTML page instead of JSON API response. Please verify Cloudflare WAF Skip Rule for examiner.ieltsmockhub.com.');
+      } else {
+        try {
+          resData = JSON.parse(rawEvalText);
+        } catch (_) {
+          throw new Error('Invalid JSON received from speaking evaluation service.');
+        }
+      }
       if (resData.success && resData.data) {
         setEvaluation(resData.data);
         setTestState('results');
