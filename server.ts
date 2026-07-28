@@ -397,25 +397,40 @@ app.post('/api/tts/speak', async (req, res) => {
 
     const voiceCode = voice || 'af_heart';
 
+    const startTime = Date.now();
     const ttsResponse = await fetch(targetEndpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+      },
       body: JSON.stringify({
         input: text,
+        text: text,
         model: 'kokoro',
         voice: voiceCode,
         response_format: 'mp3',
         speed
       })
     });
+    const durationMs = Date.now() - startTime;
 
     if (!ttsResponse.ok) {
       const errText = await ttsResponse.text();
-      return res.status(ttsResponse.status).json({ error: `Local TTS error: ${errText}` });
+      const errMsg = `Local TTS returned HTTP ${ttsResponse.status}: ${errText.slice(0, 200)}`;
+      pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'failed', durationMs, errMsg);
+      return res.status(ttsResponse.status).json({ error: errMsg });
+    }
+
+    const contentType = ttsResponse.headers.get('content-type') || 'audio/mpeg';
+    if (contentType.includes('text/html')) {
+      const errMsg = `Cloudflare Tunnel returned HTML page instead of audio stream. Ensure Cloudflare WAF Skip Rule is active for tts.ieltsmockhub.com.`;
+      pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'failed', durationMs, errMsg);
+      return res.status(502).json({ error: errMsg });
     }
 
     const audioArrayBuffer = await ttsResponse.arrayBuffer();
-    const contentType = ttsResponse.headers.get('content-type') || 'audio/mpeg';
+    pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'success', durationMs, `Synthesized ${text.length} chars (${audioArrayBuffer.byteLength} bytes)`);
     res.set('Content-Type', contentType);
     return res.send(Buffer.from(audioArrayBuffer));
   } catch (err: any) {
@@ -446,11 +461,16 @@ app.post('/api/admin/test-tts', async (req, res) => {
   const targetEndpoint = targetUrl.endsWith('/v1') ? `${targetUrl}/audio/speech` : `${targetUrl}/v1/audio/speech`;
   const startTime = Date.now();
   try {
+    const sampleMsg = 'Kokoro neural text-to-speech engine connected successfully.';
     const ttsRes = await fetch(targetEndpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+      },
       body: JSON.stringify({
-        input: 'Kokoro neural text-to-speech engine connected successfully.',
+        input: sampleMsg,
+        text: sampleMsg,
         model: 'kokoro',
         voice,
         response_format: 'mp3',
