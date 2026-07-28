@@ -1,4 +1,4 @@
-export type TestCategory = 'all' | 'listening' | 'reading' | 'writing' | 'speaking';
+export type TestCategory = 'all' | 'listening' | 'reading' | 'writing' | 'speaking' | 'live-speaking';
 
 export type TestType = 'Academic' | 'General';
 

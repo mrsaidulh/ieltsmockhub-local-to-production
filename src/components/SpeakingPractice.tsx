@@ -215,7 +215,12 @@ export default function SpeakingPractice({
     if (timerRef.current) clearInterval(timerRef.current);
     if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
     if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {});
+      if (audioContextRef.current.state !== 'closed') {
+        try {
+          audioContextRef.current.close().catch(() => {});
+        } catch (e) {}
+      }
+      audioContextRef.current = null;
     }
   };
 
@@ -348,6 +353,9 @@ export default function SpeakingPractice({
   // Audio Context Visualizer Hookup
   const setupAudioAnalyser = (stream: MediaStream) => {
     try {
+      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+        try { audioContextRef.current.close().catch(() => {}); } catch (e) {}
+      }
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
       const audioCtx = new AudioContextClass();
       const analyser = audioCtx.createAnalyser();

@@ -349,12 +349,105 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
   }
 }
 
+// Proxy endpoint for Local Kokoro / Neural TTS Engine
+app.post('/api/tts/speak', async (req, res) => {
+  try {
+    const { text, voice, speed = 0.95 } = req.body || {};
+
+    if (!text || typeof text !== 'string' || text.trim().length === 0) {
+      return res.status(400).json({ error: 'Text prompt is required' });
+    }
+
+    const ttsBaseUrl = (process.env.LOCAL_TTS_URL || 'https://tts.ieltsmockhub.com').replace(/\/$/, '');
+    const targetEndpoint = ttsBaseUrl.endsWith('/v1') 
+      ? `${ttsBaseUrl}/audio/speech` 
+      : `${ttsBaseUrl}/v1/audio/speech`;
+
+    const voiceCode = voice || 'af_heart';
+
+    const ttsResponse = await fetch(targetEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        input: text,
+        model: 'kokoro',
+        voice: voiceCode,
+        response_format: 'mp3',
+        speed
+      })
+    });
+
+    if (!ttsResponse.ok) {
+      const errText = await ttsResponse.text();
+      return res.status(ttsResponse.status).json({ error: `Local TTS error: ${errText}` });
+    }
+
+    const audioArrayBuffer = await ttsResponse.arrayBuffer();
+    const contentType = ttsResponse.headers.get('content-type') || 'audio/mpeg';
+    res.set('Content-Type', contentType);
+    return res.send(Buffer.from(audioArrayBuffer));
+  } catch (err: any) {
+    return res.status(502).json({ error: err.message || 'Failed to synthesize local neural audio' });
+  }
+});
+
 // Endpoint to fetch real server-side Ollama task logs
 app.get('/api/admin/ollama-logs', (_req, res) => {
   return res.json({
     success: true,
     logs: serverOllamaLogs
   });
+});
+
+// Endpoint to test and verify Kokoro TTS Connection
+app.post('/api/admin/test-tts', async (req, res) => {
+  const targetUrl = (req.body?.targetUrl || process.env.LOCAL_TTS_URL || 'https://tts.ieltsmockhub.com').replace(/\/$/, '');
+  const targetEndpoint = targetUrl.endsWith('/v1') ? `${targetUrl}/audio/speech` : `${targetUrl}/v1/audio/speech`;
+  const startTime = Date.now();
+  try {
+    const ttsRes = await fetch(targetEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        input: 'Kokoro neural text-to-speech engine connected successfully.',
+        model: 'kokoro',
+        voice: 'af_heart',
+        response_format: 'mp3',
+        speed: 1.0
+      })
+    });
+    const durationMs = Date.now() - startTime;
+
+    if (!ttsRes.ok) {
+      const errText = await ttsRes.text();
+      return res.status(ttsRes.status).json({
+        success: false,
+        error: `Kokoro TTS returned HTTP ${ttsRes.status}: ${errText.slice(0, 200)}`,
+        details: { url: targetUrl, endpoint: targetEndpoint, durationMs }
+      });
+    }
+
+    const contentType = ttsRes.headers.get('content-type') || '';
+    if (contentType.includes('text/html')) {
+      return res.status(502).json({
+        success: false,
+        error: `Cloudflare Tunnel returned HTML instead of audio stream. Ensure public hostname maps to http://127.0.0.1:8880.`,
+        details: { url: targetUrl, durationMs }
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: `Successfully connected to Kokoro TTS at ${targetUrl}!`,
+      details: { url: targetUrl, durationMs, contentType }
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: `Failed to reach Kokoro TTS at ${targetUrl}: ${err.message}`,
+      details: { url: targetUrl, durationMs: Date.now() - startTime }
+    });
+  }
 });
 
 // Endpoint to test and verify Local Ollama AI Connection
@@ -625,6 +718,8 @@ ${essay}
 app.post('/api/ai/evaluate-speaking', async (req, res) => {
   try {
     const { cueCardTopic, transcript, durationSeconds } = req.body || {};
+    const selectedAccent = String(req.headers['x-selected-accent'] || req.headers['x-accent'] || req.body?.selectedAccent || 'en-GB');
+
     if (!transcript || typeof transcript !== 'string' || transcript.trim().length === 0) {
       return res.status(400).json({ success: false, error: 'Speech transcript text is required for AI evaluation.' });
     }
@@ -633,7 +728,7 @@ app.post('/api/ai/evaluate-speaking', async (req, res) => {
 1. Fluency and Coherence (FC)
 2. Lexical Resource (LR)
 3. Grammatical Range and Accuracy (GRA)
-4. Pronunciation (P) - based on clarity, pace, phrasing, and speech markers.
+4. Pronunciation (P) - evaluated with consideration of the candidate's target accent context (${selectedAccent}).
 
 CRITICAL OFF-TOPIC / RELEVANCE MANDATE:
 If the candidate's spoken speech is off-topic, nonsense, gibberish, or irrelevant to the cue card topic, you MUST assign Fluency and Coherence a score of 1.0 to 2.0 and cap the overall Band score strictly at 1.0 to 3.0. In the reason field, explicitly state that the response failed to address the cue card topic or was off-topic.
@@ -772,14 +867,16 @@ ${transcript}
 app.post('/api/ai/speaking-examiner', async (req, res) => {
   try {
     const { messages, topic, currentPart } = req.body || {};
+    const selectedAccent = String(req.headers['x-selected-accent'] || req.headers['x-accent'] || req.body?.selectedAccent || 'en-GB');
     const ai = getGeminiClient();
 
     const systemInstruction = `You are an official IELTS Speaking Test Examiner conducting a realistic IELTS Speaking interview test with a candidate.
 Topic: "${topic || 'Work, Studies, and Hobbies'}"
+Target Examiner Accent Style: "${selectedAccent}"
 Current Part: Part ${currentPart || 1} (Part 1: Introduction & Interview, Part 2: Individual Long Turn / Cue Card, Part 3: Two-way Discussion).
 
 Guidelines:
-1. Act naturally like a warm, formal British or International IELTS examiner.
+1. Act naturally like a warm, formal IELTS examiner speaking in ${selectedAccent} style.
 2. Ask one clear question at a time suitable for the current Part.
 3. Keep responses concise (1 to 3 sentences max) to let the student speak most of the time.
 4. After 2-3 turns in Part 1, move gracefully to Part 2 cue card or Part 3 deep discussion.

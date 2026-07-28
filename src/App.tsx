@@ -15,6 +15,7 @@ import AdminPanel from './components/AdminPanel';
 import StudentAuthModal from './components/StudentAuthModal';
 import StudentProfileModal from './components/StudentProfileModal';
 import SubscriptionModal from './components/SubscriptionModal';
+import LiveSpeakingView from './components/LiveSpeakingView';
 import SplashAnimation from './components/SplashAnimation';
 import { 
   INITIAL_USER_PROGRESS, MOCK_TESTS, 
@@ -729,6 +730,23 @@ export default function App() {
                 progress={progress}
                 recentAttempts={recentAttempts}
                 progressData={progressData}
+              />
+            </motion.div>
+          ) : activeCategory === 'live-speaking' ? (
+            <motion.div
+              key="live-speaking"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2 }}
+            >
+              <LiveSpeakingView
+                currentUser={currentUser}
+                onOpenAuth={() => setShowAuthModal(true)}
+                onCompleteAttempt={(attempt) => {
+                  setRecentAttempts(prev => [attempt, ...prev]);
+                  triggerToast('Live Speaking session score recorded in history!');
+                }}
               />
             </motion.div>
           ) : activeCategory === 'all' && activeType === 'All' ? (

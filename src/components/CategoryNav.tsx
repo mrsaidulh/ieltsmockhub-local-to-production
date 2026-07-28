@@ -1,5 +1,5 @@
 import React from 'react';
-import { LayoutGrid, Headphones, BookOpen, SquarePen, Mic, Lock, Unlock } from 'lucide-react';
+import { LayoutGrid, Headphones, BookOpen, SquarePen, Mic, Sparkles, Radio, Lock, Unlock } from 'lucide-react';
 import { TestCategory, TestType } from '../types';
 
 interface CategoryNavProps {
@@ -26,6 +26,7 @@ export default function CategoryNav({
     { id: 'reading' as TestCategory, label: 'Reading', icon: BookOpen },
     { id: 'writing' as TestCategory, label: 'Writing', icon: SquarePen },
     { id: 'speaking' as TestCategory, label: 'Speaking', icon: Mic },
+    { id: 'live-speaking' as TestCategory, label: 'LIVE AI Speaking', icon: Radio },
   ];
 
   return (
@@ -33,10 +34,11 @@ export default function CategoryNav({
       {/* Primary Category Menu */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-14 items-center overflow-x-auto scrollbar-none">
-          <nav className="flex space-x-8">
+          <nav className="flex space-x-7">
             {categories.map((cat) => {
               const IconComponent = cat.icon;
               const isActive = activeCategory === cat.id;
+              const isLiveSpeaking = cat.id === 'live-speaking';
               
               return (
                 <button
@@ -48,14 +50,30 @@ export default function CategoryNav({
                       onSelectType('All');
                     }
                   }}
-                  className={`relative flex h-14 items-center gap-2 border-b-2 px-1 text-sm font-medium transition-all active:scale-95 whitespace-nowrap ${
+                  className={`group relative flex h-14 items-center gap-2 border-b-2 px-1 text-sm font-medium transition-all active:scale-95 whitespace-nowrap ${
                     isActive
                       ? 'border-rose-600 text-rose-600 font-semibold'
-                      : 'border-transparent text-gray-500 hover:border-gray-200 hover:text-gray-700'
+                      : isLiveSpeaking 
+                        ? 'border-transparent text-rose-600 hover:border-rose-300 font-bold'
+                        : 'border-transparent text-gray-500 hover:border-gray-200 hover:text-gray-700'
                   }`}
                 >
-                  <IconComponent className={`h-4.5 w-4.5 ${isActive ? 'text-rose-600' : 'text-gray-400 group-hover:text-gray-500'}`} />
-                  <span>{cat.label}</span>
+                  <IconComponent className={`h-4.5 w-4.5 ${
+                    isActive ? 'text-rose-600' : isLiveSpeaking ? 'text-rose-500 group-hover:text-rose-600' : 'text-gray-400 group-hover:text-gray-500'
+                  }`} />
+
+                  {isLiveSpeaking ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100/80 px-2.5 py-0.5 text-xs font-extrabold text-rose-600 border border-rose-300 shadow-2xs animate-pulse">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600"></span>
+                      </span>
+                      Live Speaking
+                    </span>
+                  ) : (
+                    <span>{cat.label}</span>
+                  )}
+
                   {isActive && (
                     <div className="absolute bottom-0 left-0 h-[2px] w-full bg-rose-600" />
                   )}
