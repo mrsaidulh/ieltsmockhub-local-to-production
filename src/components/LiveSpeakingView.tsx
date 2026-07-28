@@ -756,6 +756,21 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
     submitForEvaluation();
   };
 
+  // Exit session immediately without submitting conversation for evaluation
+  const handleEndWithoutEvaluation = () => {
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    stopRecording();
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setTestState('setup');
+    setChatMessages([]);
+    setTranscript('');
+    setLiveSpeechSegment('');
+    setEvaluation(null);
+    setEvalError(null);
+  };
+
   // Submit full transcript for evaluation by Local Ollama AI Model
   const submitForEvaluation = async () => {
     setEvalError(null);
@@ -1468,8 +1483,8 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
               </div>
             </div>
 
-            {/* Live Session Timer */}
-            <div className="flex items-center gap-4">
+            {/* Live Session Timer & End Controls */}
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-4 py-2 rounded-2xl text-xs font-bold text-slate-200">
                 <Clock className="h-4 w-4 text-rose-500" />
                 <span className="font-mono text-base text-rose-400">{formatTime(secondsRemaining)}</span>
@@ -1477,9 +1492,19 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
 
               <button
                 onClick={handleAutoSubmitSession}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-1.5"
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer flex items-center gap-1.5"
+                title="End session and calculate Band Score evaluation"
               >
                 <span>End & Submit Test</span>
+              </button>
+
+              <button
+                onClick={handleEndWithoutEvaluation}
+                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-bold rounded-xl border border-slate-700 transition-all cursor-pointer flex items-center gap-1.5"
+                title="Exit practice session immediately without submitting for evaluation"
+              >
+                <X className="h-3.5 w-3.5 text-rose-400" />
+                <span>End Without Evaluation</span>
               </button>
             </div>
           </div>

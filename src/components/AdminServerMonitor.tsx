@@ -94,12 +94,12 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
   }>>([
     {
       timestamp: new Date().toLocaleTimeString(),
-      action: 'Kokoro TTS Engine Setup',
+      action: 'Neural TTS Engine Setup',
       endpoint: 'https://tts.ieltsmockhub.com',
       voice: 'af_heart',
       status: 'success',
       durationMs: 38,
-      details: 'Kokoro neural TTS endpoint configured for British/American AI Examiner voice synthesis.'
+      details: 'Neural TTS endpoint configured for British/American AI Examiner voice synthesis.'
     }
   ]);
 
@@ -149,7 +149,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
             voice: kokoroVoice,
             status: 'success',
             durationMs: duration,
-            details: `Successfully connected to Kokoro TTS at ${kokoroUrl}! Audio stream generated.`
+            details: `Successfully connected to Neural TTS at ${kokoroUrl}! Audio stream generated.`
           },
           ...prev
         ].slice(0, 20));
@@ -164,7 +164,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           const directStart = Date.now();
           const cleanUrl = kokoroUrl.replace(/\/$/, '');
           const directEndpoint = cleanUrl.endsWith('/v1') ? `${cleanUrl}/audio/speech` : `${cleanUrl}/v1/audio/speech`;
-          const sampleMsg = 'Kokoro neural text-to-speech engine connected successfully.';
+          const sampleMsg = 'Neural text-to-speech engine connected successfully.';
 
           const directRes = await fetch(directEndpoint, {
             method: 'POST',
@@ -206,7 +206,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
         if (directSuccess && directAudioUrl) {
           setKokoroAudioUrl(directAudioUrl);
           setKokoroTestResult({
-            sampleText: 'Kokoro neural text-to-speech engine connected successfully.',
+            sampleText: 'Neural text-to-speech engine connected successfully.',
             isDirectBrowser: true,
             durationMs: directDuration,
             endpoint: kokoroUrl,
@@ -226,7 +226,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
             ...prev
           ].slice(0, 20));
         } else {
-          const errMsg = data.error || directError || 'Connection to Kokoro TTS failed';
+          const errMsg = data.error || directError || 'Connection to Neural TTS failed';
           setKokoroTestError(errMsg);
           setKokoroTaskLogs(prev => [
             {
@@ -244,7 +244,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
       }
     } catch (err: any) {
       const duration = Date.now() - startTime;
-      const errMsg = err.message || 'Network error while testing Kokoro connection';
+      const errMsg = err.message || 'Network error while testing TTS connection';
       setKokoroTestError(errMsg);
       setKokoroTaskLogs(prev => [
         {
@@ -925,13 +925,13 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-black text-white">Local Kokoro Neural TTS Engine Tester &amp; Audio Logs</h3>
+                <h3 className="text-base font-black text-white">Neural TTS Engine Tester &amp; Audio Logs</h3>
                 <span className="bg-purple-500/30 text-purple-200 border border-purple-400/30 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                   Neural Voice Synthesis
                 </span>
               </div>
               <p className="text-xs text-indigo-200/80 mt-0.5">
-                Verify automatic audio generation &amp; response from local Kokoro TTS or Cloudflare Tunnel (tts.ieltsmockhub.com)
+                Verify automatic audio generation &amp; response from local Neural TTS or Cloudflare Tunnel
               </p>
             </div>
           </div>
@@ -943,14 +943,14 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
             className="px-5 py-2.5 bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-purple-900/40 transition-all active:scale-95 cursor-pointer flex items-center gap-2 self-start md:self-auto disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${isTestingKokoro ? 'animate-spin' : ''}`} />
-            <span>{isTestingKokoro ? 'Synthesizing Test Audio...' : 'Test Local Kokoro TTS Connection'}</span>
+            <span>{isTestingKokoro ? 'Synthesizing Test Audio...' : 'Test Neural TTS Connection'}</span>
           </button>
         </div>
 
         {/* Configuration Inputs */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label className="text-[11px] font-bold text-indigo-200">Kokoro TTS Endpoint URL</label>
+            <label className="text-[11px] font-bold text-indigo-200">TTS Endpoint URL</label>
             <input
               type="text"
               value={kokoroUrl}
@@ -961,7 +961,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] font-bold text-indigo-200">Kokoro Voice Model</label>
+            <label className="text-[11px] font-bold text-indigo-200">Voice Model</label>
             <select
               value={kokoroVoice}
               onChange={(e) => setKokoroVoice(e.target.value)}
@@ -982,7 +982,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
             <div className="flex items-center justify-between font-extrabold text-emerald-300">
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                <span>Kokoro Neural TTS Connected &amp; Synthesized Successfully!</span>
+                <span>Neural TTS Connected &amp; Synthesized Successfully!</span>
               </span>
               <span className="font-mono text-[11px] bg-emerald-900/80 px-2 py-0.5 rounded text-emerald-200">
                 Latency: {kokoroTestResult.durationMs} ms
@@ -990,7 +990,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
             </div>
 
             <p className="text-emerald-200/90 leading-relaxed font-mono text-[11px]">
-              Sample Input Text: "{kokoroTestResult.sampleText || 'Kokoro neural text-to-speech engine connected successfully.'}"
+              Sample Input Text: "{kokoroTestResult.sampleText || 'Neural text-to-speech engine connected successfully.'}"
             </p>
 
             {kokoroAudioUrl && (
@@ -1012,7 +1012,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           <div className="p-4 rounded-2xl bg-rose-950/90 border border-rose-500/60 text-rose-100 text-xs space-y-3 animate-in fade-in">
             <div className="flex items-center gap-2 font-extrabold text-rose-300">
               <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
-              <span>Kokoro TTS / Cloudflare Connection Diagnosis</span>
+              <span>Neural TTS Connection Diagnosis</span>
             </div>
             
             <p className="text-rose-200 font-mono text-[11px] leading-relaxed whitespace-pre-line bg-rose-900/40 p-2.5 rounded-xl border border-rose-800/60">
@@ -1054,7 +1054,7 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-indigo-200 flex items-center gap-1.5">
               <Terminal className="h-3.5 w-3.5 text-indigo-400" />
-              Kokoro Neural TTS Task Execution Log History
+              Neural TTS Task Execution Log History
             </span>
             <span className="text-[10px] text-indigo-300/70 font-mono">
               {kokoroTaskLogs.length} Log Entries

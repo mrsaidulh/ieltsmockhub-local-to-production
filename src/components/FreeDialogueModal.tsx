@@ -354,9 +354,9 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
       }
     }
 
-    // If Kokoro failed on all routes
+    // If TTS failed on all routes
     setCurrentlyPlayingId(null);
-    setAudioError('Unable to stream Kokoro Neural TTS. Please check https://tts.ieltsmockhub.com connection.');
+    setAudioError('Unable to stream Neural TTS. Please check https://tts.ieltsmockhub.com connection.');
   };
 
   if (!isOpen) return null;
@@ -412,7 +412,7 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
                     Interactive Spoken Conversation Practice
                   </h4>
                   <p className="text-xs text-gray-600 leading-relaxed">
-                    Pick a random topic or type your own subject of interest! Speak naturally using your microphone, and hear response turns read aloud live with realistic <strong>Kokoro Neural Voice Synthesis</strong>.
+                    Pick a random topic or type your own subject of interest! Speak naturally using your microphone, and hear response turns read aloud live with realistic <strong>Neural Voice Synthesis</strong>.
                   </p>
                 </div>
               </div>
@@ -479,7 +479,7 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
             {/* Voice Configuration Settings */}
             <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-3">
               <label className="text-xs font-bold text-gray-800 uppercase tracking-wider flex items-center gap-1.5">
-                <Volume2 className="h-4 w-4 text-rose-500" /> Kokoro Voice Settings:
+                <Volume2 className="h-4 w-4 text-rose-500" /> AI Voice Settings:
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -524,9 +524,7 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
                 onClick={handleStartDialogue}
                 className="w-full py-4 bg-gradient-to-r from-rose-600 via-pink-600 to-rose-700 hover:from-rose-500 hover:to-pink-600 text-white font-bold text-sm rounded-2xl shadow-lg shadow-rose-200 transition-all transform hover:-translate-y-0.5 cursor-pointer flex items-center justify-center gap-2"
               >
-                <Sparkles className="h-5 w-5" />
-                <span>Start Spoken Dialogue Session</span>
-                <ArrowRight className="h-4 w-4" />
+                <span>Start Spoken Session</span>
               </button>
             </div>
 
@@ -548,6 +546,24 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
                   className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 font-semibold text-[11px] transition-all cursor-pointer"
                 >
                   Change Topic
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopRecording();
+                    if (audioRef.current) {
+                      audioRef.current.pause();
+                      audioRef.current = null;
+                    }
+                    setCurrentlyPlayingId(null);
+                    setIsSessionActive(false);
+                    setMessages([]);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] transition-all cursor-pointer flex items-center gap-1"
+                  title="End dialogue practice session immediately without submitting"
+                >
+                  <X className="h-3 w-3" />
+                  <span>End Session</span>
                 </button>
               </div>
             </div>
@@ -616,7 +632,7 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
                             }`}
                           >
                             <Volume2 className="h-3 w-3" />
-                            <span>{isPlayingThis ? 'Speaking...' : 'Replay Kokoro TTS'}</span>
+                            <span>{isPlayingThis ? 'Speaking...' : 'Replay Audio'}</span>
                           </button>
                         )}
                       </div>
@@ -707,7 +723,7 @@ export default function FreeDialogueModal({ isOpen, onClose }: FreeDialogueModal
               {/* Status Info */}
               <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1 px-1">
                 <span className="flex items-center gap-1 text-emerald-600 font-semibold">
-                  <CheckCircle2 className="h-3.5 w-3.5 inline" /> Kokoro Neural Engine Active
+                  <CheckCircle2 className="h-3.5 w-3.5 inline" /> Neural Voice Engine Active
                 </span>
                 <span>Click microphone or press Enter to respond</span>
               </div>

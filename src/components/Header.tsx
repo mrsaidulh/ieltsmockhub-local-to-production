@@ -67,17 +67,17 @@ export default function Header({
         {/* Right Section - User Profile & Subscription Badge */}
         <div className="flex items-center gap-2 sm:gap-3">
 
-          {/* Free AI Visitor Dialogue Launcher Button */}
+          {/* Spoken English Dialogue Launcher Button */}
           {onOpenFreeDialogue && (
             <button
               type="button"
               onClick={onOpenFreeDialogue}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-rose-600 hover:from-indigo-700 hover:to-rose-700 text-white text-xs font-bold transition-all cursor-pointer shadow-sm shadow-indigo-100"
-              title="Speak on Any Topic with Kokoro AI Voice"
+              title="Practice Spoken English on Any Topic with AI Voice"
             >
               <MessageSquare className="h-3.5 w-3.5 text-rose-200" />
-              <span className="hidden sm:inline">Free AI Dialogue</span>
-              <span className="sm:hidden">Dialogue</span>
+              <span className="hidden sm:inline">Spoken English</span>
+              <span className="sm:hidden">Spoken English</span>
             </button>
           )}
           

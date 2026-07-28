@@ -1020,7 +1020,6 @@ export default function App() {
         )}
       </AnimatePresence>
 
-
       {/* Floating Interactive Notification Toast */}
       <AnimatePresence>
         {toastMessage && (

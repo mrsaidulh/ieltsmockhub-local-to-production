@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   Search, SlidersHorizontal, BookOpen, Clock, 
-  HelpCircle, User, Play, ChevronRight, 
+  HelpCircle, User, Play, ChevronRight, ChevronDown, ChevronUp,
   CheckCircle, ArrowUpRight
 } from 'lucide-react';
 import { IELTSTest, TestCategory, TestType } from '../types';
@@ -142,131 +142,158 @@ export default function TestList({
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 py-6" id="practice-tests-container">
       {/* 1. Sidebar Column (Takes 1 col on large screens, sticky positioned) */}
       <div className="lg:col-span-1">
-        <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-xs space-y-5 lg:sticky lg:top-6">
-          <div className="flex items-center justify-between border-b border-gray-50 pb-3">
+        <div className="rounded-2xl border border-gray-100 bg-white p-4 sm:p-5 shadow-xs space-y-4 lg:sticky lg:top-6">
+          {/* Clickable Collapsible Header */}
+          <button
+            type="button"
+            onClick={() => setShowFilters(!showFilters)}
+            className={`w-full flex items-center justify-between transition-all cursor-pointer group text-left ${
+              showFilters ? 'border-b border-gray-100 pb-3' : ''
+            }`}
+            title={showFilters ? "Collapse Test Explorer filters" : "Expand Test Explorer filters"}
+          >
             <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4.5 w-4.5 text-rose-600" />
+              <SlidersHorizontal className="h-4.5 w-4.5 text-rose-600 group-hover:scale-110 transition-transform" />
               <h3 className="font-sans text-[11px] font-black text-gray-900 uppercase tracking-wider">Test Explorer</h3>
+              {activeFiltersCount > 0 && (
+                <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-full">
+                  {activeFiltersCount} active
+                </span>
+              )}
             </div>
-            {activeFiltersCount > 0 && (
-              <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-100 px-2 py-0.5 rounded-full">
-                {activeFiltersCount} active
-              </span>
+            <div className="flex items-center gap-1 text-[11px] font-extrabold text-rose-600 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-100 transition-colors">
+              <span>{showFilters ? 'Close' : 'Expand'}</span>
+              {showFilters ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              )}
+            </div>
+          </button>
+
+          {/* Expandable Filter Controls */}
+          <AnimatePresence>
+            {showFilters && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="overflow-hidden space-y-4 pt-1"
+              >
+                {/* Year Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Book Publication Year</span>
+                  <select
+                    value={yearFilter}
+                    onChange={(e) => setYearFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
+                    className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
+                  >
+                    <option value="All">All Years</option>
+                    {availableYears.map(yr => (
+                      <option key={yr} value={yr}>{yr}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Cambridge Book Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Cambridge Book</span>
+                  <select
+                    value={bookFilter}
+                    onChange={(e) => setBookFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
+                    className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
+                  >
+                    <option value="All">All Books</option>
+                    {availableBooks.map(bk => (
+                      <option key={bk} value={bk}>Book {bk}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Test Number Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Test Number</span>
+                  <select
+                    value={testNoFilter}
+                    onChange={(e) => setTestNoFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
+                    className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
+                  >
+                    <option value="All">All Tests</option>
+                    {availableTestNos.map(tn => (
+                      <option key={tn} value={tn}>Test {tn}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Passage / Part Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Passage / Section Part</span>
+                  <select
+                    value={passageNoFilter}
+                    onChange={(e) => setPassageNoFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
+                    className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
+                  >
+                    <option value="All">All Parts</option>
+                    <option value={1}>Passage 1 / Part 1</option>
+                    <option value={2}>Passage 2 / Part 2</option>
+                    <option value={3}>Passage 3 / Part 3</option>
+                    <option value={4}>Passage 4 / Part 4</option>
+                  </select>
+                </div>
+
+                {/* Question Type Filter */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Question Type</span>
+                  <select
+                    value={qTypeFilter}
+                    onChange={(e) => setQTypeFilter(e.target.value)}
+                    className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
+                  >
+                    <option value="All">All Types</option>
+                    {availableQTypes.map(qt => {
+                      const formattedLabel = 
+                        qt === 'MCQ' ? 'Multiple Choice (MCQ)' :
+                        qt === 'TrueFalseNotGiven' ? 'True/False/Not Given' :
+                        qt === 'YesNoNotGiven' ? 'Yes/No/Not Given' :
+                        qt === 'MatchingHeadings' ? 'Matching Headings' :
+                        qt === 'MatchingInfo' ? 'Matching Info' :
+                        qt === 'MatchingFeatures' ? 'Matching Features' :
+                        qt === 'MatchingSentenceEndings' ? 'Sentence Endings' :
+                        qt === 'SentenceCompletion' ? 'Sentence Completion' :
+                        qt === 'SummaryCompletion' ? 'Summary Completion' :
+                        qt === 'DiagramCompletion' ? 'Diagram/Flowchart' :
+                        qt === 'ShortAnswer' ? 'Short Answer' :
+                        qt === 'Blanks' ? 'Fill in the Blanks' : qt;
+
+                      return (
+                        <option key={qt} value={qt}>{formattedLabel}</option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {activeFiltersCount > 0 && (
+                  <div className="border-t border-gray-50 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setYearFilter('All');
+                        setBookFilter('All');
+                        setTestNoFilter('All');
+                        setPassageNoFilter('All');
+                        setQTypeFilter('All');
+                        setSearchQuery('');
+                      }}
+                      className="w-full text-center py-2 text-xs font-bold text-gray-400 hover:text-rose-600 border border-dashed border-gray-200 hover:border-rose-200 rounded-xl hover:bg-rose-50/10 transition-all cursor-pointer"
+                    >
+                      Reset Filters
+                    </button>
+                  </div>
+                )}
+              </motion.div>
             )}
-          </div>
-
-          <div className="space-y-4">
-            {/* Year Filter */}
-            <div className="space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Book Publication Year</span>
-              <select
-                value={yearFilter}
-                onChange={(e) => setYearFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
-                className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
-              >
-                <option value="All">All Years</option>
-                {availableYears.map(yr => (
-                  <option key={yr} value={yr}>{yr}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Cambridge Book Filter */}
-            <div className="space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Cambridge Book</span>
-              <select
-                value={bookFilter}
-                onChange={(e) => setBookFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
-                className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
-              >
-                <option value="All">All Books</option>
-                {availableBooks.map(bk => (
-                  <option key={bk} value={bk}>Book {bk}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Test Number Filter */}
-            <div className="space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Test Number</span>
-              <select
-                value={testNoFilter}
-                onChange={(e) => setTestNoFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
-                className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
-              >
-                <option value="All">All Tests</option>
-                {availableTestNos.map(tn => (
-                  <option key={tn} value={tn}>Test {tn}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Passage / Part Filter */}
-            <div className="space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Passage / Section Part</span>
-              <select
-                value={passageNoFilter}
-                onChange={(e) => setPassageNoFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}
-                className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
-              >
-                <option value="All">All Parts</option>
-                <option value={1}>Passage 1 / Part 1</option>
-                <option value={2}>Passage 2 / Part 2</option>
-                <option value={3}>Passage 3 / Part 3</option>
-                <option value={4}>Passage 4 / Part 4</option>
-              </select>
-            </div>
-
-            {/* Question Type Filter */}
-            <div className="space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Question Type</span>
-              <select
-                value={qTypeFilter}
-                onChange={(e) => setQTypeFilter(e.target.value)}
-                className="w-full text-xs font-semibold text-gray-700 border border-gray-200 rounded-xl p-2.5 bg-white outline-none focus:border-rose-500 transition-colors cursor-pointer"
-              >
-                <option value="All">All Types</option>
-                {availableQTypes.map(qt => {
-                  const formattedLabel = 
-                    qt === 'MCQ' ? 'Multiple Choice (MCQ)' :
-                    qt === 'TrueFalseNotGiven' ? 'True/False/Not Given' :
-                    qt === 'YesNoNotGiven' ? 'Yes/No/Not Given' :
-                    qt === 'MatchingHeadings' ? 'Matching Headings' :
-                    qt === 'MatchingInfo' ? 'Matching Info' :
-                    qt === 'MatchingFeatures' ? 'Matching Features' :
-                    qt === 'MatchingSentenceEndings' ? 'Sentence Endings' :
-                    qt === 'SentenceCompletion' ? 'Sentence Completion' :
-                    qt === 'SummaryCompletion' ? 'Summary Completion' :
-                    qt === 'DiagramCompletion' ? 'Diagram/Flowchart' :
-                    qt === 'ShortAnswer' ? 'Short Answer' :
-                    qt === 'Blanks' ? 'Fill in the Blanks' : qt;
-
-                  return (
-                    <option key={qt} value={qt}>{formattedLabel}</option>
-                  );
-                })}
-              </select>
-            </div>
-          </div>
-
-          {activeFiltersCount > 0 && (
-            <div className="border-t border-gray-50 pt-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setYearFilter('All');
-                  setBookFilter('All');
-                  setTestNoFilter('All');
-                  setPassageNoFilter('All');
-                  setQTypeFilter('All');
-                  setSearchQuery('');
-                }}
-                className="w-full text-center py-2 text-xs font-bold text-gray-400 hover:text-rose-600 border border-dashed border-gray-200 hover:border-rose-200 rounded-xl hover:bg-rose-50/10 transition-all cursor-pointer"
-              >
-                Reset Filters
-              </button>
-            </div>
-          )}
+          </AnimatePresence>
         </div>
       </div>
 
