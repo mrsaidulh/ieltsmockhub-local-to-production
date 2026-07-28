@@ -427,7 +427,7 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
     // Map accent to Kokoro voice code
     const kokoroVoice = selectedAccent === 'en-US' ? 'af_heart' : selectedAccent === 'en-AU' ? 'af_bella' : 'bf_emma';
 
-    // 1. Try local Kokoro Neural TTS server
+    // 1. Try local Kokoro Neural TTS server via Cloud Run proxy
     try {
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -448,55 +448,50 @@ export default function LiveSpeakingView({ currentUser, onOpenAuth, onCompleteAt
         const audioUrl = URL.createObjectURL(audioBlob);
         const audio = new Audio(audioUrl);
         await audio.play();
-        return; // Played successfully with Kokoro Neural Voice!
+        return; // Played successfully with Kokoro Neural Voice via server proxy!
       }
     } catch (e) {
-      // Local TTS not reachable, fall back smoothly
+      // Server proxy not reachable or failed
     }
 
-    // 2. Fallback to Browser Speech Synthesis
-    if (!('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
+    // 2. Try Direct Browser Fetch to Kokoro TTS (tries candidate endpoints)
+    const directEndpoints = [
+      'https://tts.ieltsmockhub.com/v1/audio/speech',
+      'https://tts.ieltsmockhub.com/audio/speech',
+      'https://tts.ieltsmockhub.com/v1/tts'
+    ];
 
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      utterance.rate = speechRate;
-      utterance.pitch = speechPitch;
-      utterance.lang = selectedAccent;
+    for (const endpoint of directEndpoints) {
+      try {
+        const directRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            input: cleanText,
+            text: cleanText,
+            model: 'kokoro',
+            voice: kokoroVoice,
+            response_format: 'mp3',
+            speed: speechRate
+          })
+        });
 
-      const voices = availableVoices.length > 0 ? availableVoices : window.speechSynthesis.getVoices();
-      const activeVoiceKey = customVoiceKey || selectedEngineVoice;
-
-      if (voices && voices.length > 0) {
-        const exactVoice = voices.find(v => v.voiceURI === activeVoiceKey);
-        if (exactVoice) {
-          utterance.voice = exactVoice;
-        } else {
-          const targetLang = selectedAccent.toLowerCase().replace('_', '-');
-          const matchingVoices = voices.filter(v => 
-            v.lang.toLowerCase().replace('_', '-').startsWith(targetLang) ||
-            v.lang.toLowerCase().startsWith(targetLang.substring(0, 2))
-          );
-
-          if (matchingVoices.length > 0) {
-            const naturalVoice = matchingVoices.find(v => 
-              /natural|neural|google|microsoft|online|premium|enhanced|guy|jenny|aria|sonia|daniel|samantha/i.test(v.name)
-            );
-            utterance.voice = naturalVoice || matchingVoices[0];
-          } else {
-            const fallbackNatural = voices.find(v => 
-              v.lang.toLowerCase().startsWith('en') && 
-              /natural|neural|google|microsoft|online|premium/i.test(v.name)
-            );
-            if (fallbackNatural) utterance.voice = fallbackNatural;
+        if (directRes.ok) {
+          const contentType = directRes.headers.get('content-type') || '';
+          if (contentType.includes('audio') || contentType.includes('mpeg') || contentType.includes('octet-stream')) {
+            const audioBlob = await directRes.blob();
+            const audioUrl = URL.createObjectURL(audioBlob);
+            const audio = new Audio(audioUrl);
+            await audio.play();
+            return; // Played successfully with Kokoro Neural Voice via direct browser fetch!
           }
         }
+      } catch (e) {
+        // Continue to next endpoint
       }
-
-      window.speechSynthesis.speak(utterance);
-    } catch (e) {
-      console.warn('Browser speech synthesis error:', e);
     }
+
+    console.warn('Self-hosted Kokoro TTS at tts.ieltsmockhub.com was not reachable via server proxy or direct browser fetch.');
   };
 
   // Start the Live Speaking Session

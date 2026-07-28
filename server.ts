@@ -381,6 +381,74 @@ async function callOllamaAI(systemInstruction: string, userPrompt: string, custo
   }
 }
 
+// Helper to fetch audio from Kokoro-FastAPI trying candidate endpoints
+async function fetchKokoroAudio(baseUrl: string, text: string, voiceCode: string, speed: number = 0.95) {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  
+  // Potential endpoints supported by Kokoro-FastAPI / FastKoko
+  const candidates = cleanBase.endsWith('/v1') 
+    ? [`${cleanBase}/audio/speech`, `${cleanBase.replace(/\/v1$/, '')}/audio/speech`, `${cleanBase}/tts`]
+    : [`${cleanBase}/v1/audio/speech`, `${cleanBase}/audio/speech`, `${cleanBase}/v1/tts` ];
+
+  let lastError = '';
+  let lastStatus = 502;
+  const startTime = Date.now();
+
+  for (const endpoint of candidates) {
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'audio/mpeg, audio/mp3, audio/wav, audio/*, application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+        },
+        body: JSON.stringify({
+          input: text,
+          text: text,
+          model: 'kokoro',
+          voice: voiceCode,
+          response_format: 'mp3',
+          speed
+        })
+      });
+
+      const durationMs = Date.now() - startTime;
+
+      if (response.ok) {
+        const contentType = response.headers.get('content-type') || 'audio/mpeg';
+        if (!contentType.includes('text/html')) {
+          const arrayBuffer = await response.arrayBuffer();
+          if (arrayBuffer.byteLength > 100) {
+            return {
+              ok: true,
+              endpoint,
+              durationMs,
+              contentType,
+              arrayBuffer
+            };
+          }
+        } else {
+          lastError = `Cloudflare Tunnel returned HTML page instead of audio stream at ${endpoint}.`;
+        }
+      } else {
+        const errText = await response.text();
+        lastStatus = response.status;
+        lastError = `HTTP ${response.status} at ${endpoint}: ${errText.slice(0, 150)}`;
+      }
+    } catch (err: any) {
+      lastError = err.message || `Network error reaching ${endpoint}`;
+    }
+  }
+
+  return {
+    ok: false,
+    durationMs: Date.now() - startTime,
+    error: lastError || 'Failed to reach Kokoro TTS on any endpoint',
+    status: lastStatus
+  };
+}
+
 // Proxy endpoint for Local Kokoro / Neural TTS Engine
 app.post('/api/tts/speak', async (req, res) => {
   try {
@@ -390,49 +458,20 @@ app.post('/api/tts/speak', async (req, res) => {
       return res.status(400).json({ error: 'Text prompt is required' });
     }
 
-    const ttsBaseUrl = (process.env.LOCAL_TTS_URL || 'https://tts.ieltsmockhub.com').replace(/\/$/, '');
-    const targetEndpoint = ttsBaseUrl.endsWith('/v1') 
-      ? `${ttsBaseUrl}/audio/speech` 
-      : `${ttsBaseUrl}/v1/audio/speech`;
-
+    const ttsBaseUrl = process.env.LOCAL_TTS_URL || 'https://tts.ieltsmockhub.com';
     const voiceCode = voice || 'af_heart';
 
-    const startTime = Date.now();
-    const ttsResponse = await fetch(targetEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-      },
-      body: JSON.stringify({
-        input: text,
-        text: text,
-        model: 'kokoro',
-        voice: voiceCode,
-        response_format: 'mp3',
-        speed
-      })
-    });
-    const durationMs = Date.now() - startTime;
+    const result = await fetchKokoroAudio(ttsBaseUrl, text, voiceCode, speed);
 
-    if (!ttsResponse.ok) {
-      const errText = await ttsResponse.text();
-      const errMsg = `Local TTS returned HTTP ${ttsResponse.status}: ${errText.slice(0, 200)}`;
-      pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'failed', durationMs, errMsg);
-      return res.status(ttsResponse.status).json({ error: errMsg });
+    if (result.ok && result.arrayBuffer) {
+      pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'success', result.durationMs, `Synthesized ${text.length} chars (${result.arrayBuffer.byteLength} bytes) via ${result.endpoint}`);
+      res.set('Content-Type', result.contentType || 'audio/mpeg');
+      return res.send(Buffer.from(result.arrayBuffer));
+    } else {
+      const errMsg = result.error || 'Kokoro TTS synthesis failed';
+      pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'failed', result.durationMs, errMsg);
+      return res.status(result.status || 502).json({ error: errMsg });
     }
-
-    const contentType = ttsResponse.headers.get('content-type') || 'audio/mpeg';
-    if (contentType.includes('text/html')) {
-      const errMsg = `Cloudflare Tunnel returned HTML page instead of audio stream. Ensure Cloudflare WAF Skip Rule is active for tts.ieltsmockhub.com.`;
-      pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'failed', durationMs, errMsg);
-      return res.status(502).json({ error: errMsg });
-    }
-
-    const audioArrayBuffer = await ttsResponse.arrayBuffer();
-    pushKokoroLog('Speech Synthesis', ttsBaseUrl, voiceCode, 'success', durationMs, `Synthesized ${text.length} chars (${audioArrayBuffer.byteLength} bytes)`);
-    res.set('Content-Type', contentType);
-    return res.send(Buffer.from(audioArrayBuffer));
   } catch (err: any) {
     return res.status(502).json({ error: err.message || 'Failed to synthesize local neural audio' });
   }
@@ -456,75 +495,36 @@ app.get('/api/admin/kokoro-logs', (_req, res) => {
 
 // Endpoint to test and verify Kokoro TTS Connection
 app.post('/api/admin/test-tts', async (req, res) => {
-  const targetUrl = (req.body?.targetUrl || process.env.LOCAL_TTS_URL || 'https://tts.ieltsmockhub.com').replace(/\/$/, '');
+  const targetUrl = req.body?.targetUrl || process.env.LOCAL_TTS_URL || 'https://tts.ieltsmockhub.com';
   const voice = req.body?.voiceName || 'af_heart';
-  const targetEndpoint = targetUrl.endsWith('/v1') ? `${targetUrl}/audio/speech` : `${targetUrl}/v1/audio/speech`;
-  const startTime = Date.now();
-  try {
-    const sampleMsg = 'Kokoro neural text-to-speech engine connected successfully.';
-    const ttsRes = await fetch(targetEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-      },
-      body: JSON.stringify({
-        input: sampleMsg,
-        text: sampleMsg,
-        model: 'kokoro',
-        voice,
-        response_format: 'mp3',
-        speed: 1.0
-      })
-    });
-    const durationMs = Date.now() - startTime;
+  const sampleMsg = 'Kokoro neural text-to-speech engine connected successfully.';
 
-    if (!ttsRes.ok) {
-      const errText = await ttsRes.text();
-      const errMsg = `Kokoro TTS returned HTTP ${ttsRes.status}: ${errText.slice(0, 200)}`;
-      pushKokoroLog('Health Check', targetUrl, voice, 'failed', durationMs, errMsg);
-      return res.status(ttsRes.status).json({
-        success: false,
-        error: errMsg,
-        details: { url: targetUrl, endpoint: targetEndpoint, durationMs }
-      });
-    }
+  const result = await fetchKokoroAudio(targetUrl, sampleMsg, voice, 1.0);
 
-    const contentType = ttsRes.headers.get('content-type') || '';
-    if (contentType.includes('text/html')) {
-      const errMsg = `Cloudflare Tunnel returned HTML page instead of audio stream. Please check Cloudflare WAF Skip Rule for tts.ieltsmockhub.com.`;
-      pushKokoroLog('Health Check', targetUrl, voice, 'failed', durationMs, errMsg);
-      return res.status(502).json({
-        success: false,
-        error: errMsg,
-        details: { url: targetUrl, durationMs }
-      });
-    }
-
-    const audioArrayBuffer = await ttsRes.arrayBuffer();
-    const audioBase64 = Buffer.from(audioArrayBuffer).toString('base64');
-    const msg = `Successfully connected to Kokoro TTS at ${targetUrl}! Audio stream size: ${audioArrayBuffer.byteLength} bytes.`;
-    pushKokoroLog('Health Check', targetUrl, voice, 'success', durationMs, msg);
+  if (result.ok && result.arrayBuffer) {
+    const audioBase64 = Buffer.from(result.arrayBuffer).toString('base64');
+    const msg = `Successfully connected to Kokoro TTS at ${targetUrl}! Audio stream size: ${result.arrayBuffer.byteLength} bytes.`;
+    pushKokoroLog('Health Check', targetUrl, voice, 'success', result.durationMs, msg);
 
     return res.json({
       success: true,
       message: msg,
       details: {
         url: targetUrl,
-        durationMs,
-        contentType,
+        endpoint: result.endpoint,
+        durationMs: result.durationMs,
+        contentType: result.contentType,
         audioBase64: `data:audio/mp3;base64,${audioBase64}`,
-        sampleText: 'Kokoro neural text-to-speech engine connected successfully.'
+        sampleText: sampleMsg
       }
     });
-  } catch (err: any) {
-    const durationMs = Date.now() - startTime;
-    const errMsg = `Failed to reach Kokoro TTS at ${targetUrl}: ${err.message}`;
-    pushKokoroLog('Health Check', targetUrl, voice, 'failed', durationMs, errMsg);
-    return res.status(502).json({
+  } else {
+    const errMsg = result.error || `Failed to reach Kokoro TTS at ${targetUrl}`;
+    pushKokoroLog('Health Check', targetUrl, voice, 'failed', result.durationMs, errMsg);
+    return res.status(result.status || 502).json({
       success: false,
       error: errMsg,
-      details: { url: targetUrl, durationMs }
+      details: { url: targetUrl, durationMs: result.durationMs }
     });
   }
 });

@@ -154,20 +154,93 @@ export default function AdminServerMonitor({ onThresholdStatusChange }: { onThre
           ...prev
         ].slice(0, 20));
       } else {
-        const errMsg = data.error || 'Connection to Kokoro TTS failed';
-        setKokoroTestError(errMsg);
-        setKokoroTaskLogs(prev => [
-          {
-            timestamp: nowStr,
-            action: 'TTS Health Check',
+        // Server-side test was blocked by Cloudflare WAF or failed. Attempt Direct Browser Check!
+        let directSuccess = false;
+        let directAudioUrl: string | null = null;
+        let directDuration = 0;
+        let directError: string | null = null;
+
+        try {
+          const directStart = Date.now();
+          const cleanUrl = kokoroUrl.replace(/\/$/, '');
+          const directEndpoint = cleanUrl.endsWith('/v1') ? `${cleanUrl}/audio/speech` : `${cleanUrl}/v1/audio/speech`;
+          const sampleMsg = 'Kokoro neural text-to-speech engine connected successfully.';
+
+          const directRes = await fetch(directEndpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+            },
+            body: JSON.stringify({
+              input: sampleMsg,
+              text: sampleMsg,
+              model: 'kokoro',
+              voice: kokoroVoice,
+              response_format: 'mp3',
+              speed: 1.0
+            })
+          });
+
+          directDuration = Date.now() - directStart;
+          if (directRes.ok) {
+            const contentType = directRes.headers.get('content-type') || '';
+            if (contentType.includes('audio') || contentType.includes('mpeg') || contentType.includes('octet-stream')) {
+              const audioBlob = await directRes.blob();
+              directAudioUrl = URL.createObjectURL(audioBlob);
+              directSuccess = true;
+            } else if (contentType.includes('json')) {
+              const jsonRes = await directRes.json();
+              if (jsonRes.audio || jsonRes.data) {
+                directSuccess = true;
+              }
+            }
+          } else {
+            const errTxt = await directRes.text();
+            directError = `HTTP ${directRes.status}: ${errTxt.slice(0, 150)}`;
+          }
+        } catch (directErr: any) {
+          directError = directErr.message || 'Browser direct connection error (CORS or network)';
+        }
+
+        if (directSuccess && directAudioUrl) {
+          setKokoroAudioUrl(directAudioUrl);
+          setKokoroTestResult({
+            sampleText: 'Kokoro neural text-to-speech engine connected successfully.',
+            isDirectBrowser: true,
+            durationMs: directDuration,
             endpoint: kokoroUrl,
-            voice: kokoroVoice,
-            status: 'failed',
-            durationMs: duration,
-            details: errMsg
-          },
-          ...prev
-        ].slice(0, 20));
+            voice: kokoroVoice
+          });
+          setKokoroTestError(null);
+          setKokoroTaskLogs(prev => [
+            {
+              timestamp: nowStr,
+              action: 'Direct Browser Health Check',
+              endpoint: kokoroUrl,
+              voice: kokoroVoice,
+              status: 'success',
+              durationMs: directDuration,
+              details: `Browser Direct Connection SUCCESS! Synthesized audio directly in browser in ${directDuration} ms.`
+            },
+            ...prev
+          ].slice(0, 20));
+        } else {
+          const errMsg = data.error || directError || 'Connection to Kokoro TTS failed';
+          setKokoroTestError(errMsg);
+          setKokoroTaskLogs(prev => [
+            {
+              timestamp: nowStr,
+              action: 'TTS Health Check',
+              endpoint: kokoroUrl,
+              voice: kokoroVoice,
+              status: 'failed',
+              durationMs: duration,
+              details: errMsg
+            },
+            ...prev
+          ].slice(0, 20));
+        }
       }
     } catch (err: any) {
       const duration = Date.now() - startTime;

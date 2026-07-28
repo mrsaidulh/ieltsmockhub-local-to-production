@@ -92,19 +92,61 @@ export default function SpeakingPractice({
   // Current selected historical attempt for playback review
   const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
 
-  // Speak text using browser speech synthesis
-  const speakText = (text: string) => {
-    if (!enableVoiceSynth || !('speechSynthesis' in window)) return;
+  // Speak text using self-hosted Kokoro Neural TTS (https://tts.ieltsmockhub.com)
+  const speakText = async (text: string) => {
+    if (!enableVoiceSynth || !text.trim()) return;
+
+    // 1. Try server proxy
     try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.95;
-      utterance.pitch = 1.0;
-      utterance.lang = 'en-GB'; // British English voice preference
-      window.speechSynthesis.speak(utterance);
+      const res = await fetch('/api/tts/speak', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, voice: 'bf_emma', speed: 0.95 })
+      });
+      if (res.ok && res.headers.get('content-type')?.includes('audio')) {
+        const blob = await res.blob();
+        const audio = new Audio(URL.createObjectURL(blob));
+        await audio.play();
+        return;
+      }
     } catch (e) {
-      console.warn('Speech synthesis error', e);
+      // Server proxy failed
     }
+
+    // 2. Try Direct Browser Fetch to self-hosted FastKoko / Kokoro-FastAPI
+    const directEndpoints = [
+      'https://tts.ieltsmockhub.com/v1/audio/speech',
+      'https://tts.ieltsmockhub.com/audio/speech',
+      'https://tts.ieltsmockhub.com/v1/tts'
+    ];
+
+    for (const endpoint of directEndpoints) {
+      try {
+        const directRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            input: text,
+            text,
+            model: 'kokoro',
+            voice: 'bf_emma',
+            response_format: 'mp3',
+            speed: 0.95
+          })
+        });
+
+        if (directRes.ok && directRes.headers.get('content-type')?.includes('audio')) {
+          const blob = await directRes.blob();
+          const audio = new Audio(URL.createObjectURL(blob));
+          await audio.play();
+          return;
+        }
+      } catch (e) {
+        // Try next candidate endpoint
+      }
+    }
+
+    console.warn('Self-hosted Kokoro TTS at tts.ieltsmockhub.com was not reachable.');
   };
 
   // Auto scroll chat to bottom
